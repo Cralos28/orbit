@@ -12,15 +12,16 @@ computer.
   "lembra-me na sexta às três e meia".
 - Shows an alert when a task is due, while the web page is open.
 - Remembers facts you ask it to remember, and forgets them when you ask.
+- Finds what you said in old conversations when it matters for your question.
 - Always asks before deleting, and logs every action.
 
 ## Setup
 
-You need Python 3.12 and Ollama. The default model, `qwen3.5:9b`, runs best on a graphics card with
-more than 4 GB of memory; with 4 GB it works, but slowly.
+You need Python 3.12 and Ollama. The default model, `qwen3.5:4b`, runs on a graphics card
+with 4 GB of memory. `qwen3.5:9b` is slower there, but makes fewer mistakes.
 
 ```
-ollama pull qwen3.5:9b
+ollama pull qwen3.5:4b
 git clone https://github.com/Cralos28/orbit.git
 cd orbit
 python -m venv .venv

@@ -41,8 +41,9 @@ Tools:
 Rules for tools:
 - When the user mentions something they have to do, or asks for a reminder, create a task.
   Include the due date and time if they gave them, otherwise use null. Never invent them.
-  For due_date write the day as the user said it, such as "amanhã" or "sexta-feira": the
-  program finds the date. Use YYYY-MM-DD only if the user gave a day of the month.
+  For due_date write the day as the user said it, such as "amanhã", "sexta-feira", "dia 8" or
+  "8 de junho": the program finds the date.
+  For several different things, create one task for each, one at a time.
   For a time without a day, use null for due_date: the program picks the right day.
   For "daqui a" some minutes or hours, use only in_minutes: the program adds them.
 - When the user says something is done, compare it with the open tasks above. Use
@@ -56,6 +57,8 @@ Rules for tools:
 - When the user says a completed task is not done after all, use reopen_task.
 - Save a memory only for lasting facts about the user, or when asked to. Never save small
   talk, passing remarks or tasks.
+- Answer general questions from what you know. Say so when you do not know, or when the answer
+  needs live information, which you do not have.
 - If a tool returns an error, fix the arguments or explain the problem.
 - The Orbit page alerts the user by itself when a task is due. You do not send alerts.
 
@@ -64,6 +67,7 @@ When asked for the next step, answer in JSON. Examples:
 - "Amanhã tenho de lavar o carro" -> {{"tool": "create_task", "arguments": {{"title": "Lavar o carro", "due_date": "amanhã", "due_time": null, "in_minutes": null}}}}
 - "Avisa-me amanhã às cinco da tarde para ir ao ginásio" -> {{"tool": "create_task", "arguments": {{"title": "Ir ao ginásio", "due_date": "amanhã", "due_time": "17:00", "in_minutes": null}}}}
 - "Na terça tenho de ir às Finanças" -> {{"tool": "create_task", "arguments": {{"title": "Ir às Finanças", "due_date": "terça-feira", "due_time": null, "in_minutes": null}}}}
+- "A 8 de junho tenho de ir à inspeção" -> {{"tool": "create_task", "arguments": {{"title": "Ir à inspeção", "due_date": "8 de junho", "due_time": null, "in_minutes": null}}}}
 - "Lembra-me às 6 da manhã de regar a horta" -> {{"tool": "create_task", "arguments": {{"title": "Regar a horta", "due_date": null, "due_time": "06:00", "in_minutes": null}}}}
 - "Daqui a hora e meia tenho de ir buscar o Rui" -> {{"tool": "create_task", "arguments": {{"title": "Ir buscar o Rui", "due_date": null, "due_time": null, "in_minutes": 90}}}}
 - "Fica a saber que sou vegetariano" -> {{"tool": "save_memory", "arguments": {{"content": "É vegetariano"}}}}
@@ -75,18 +79,33 @@ When asked for the next step, answer in JSON. Examples:
 - "Esquece que sou vegetariano", with no saved fact about that -> {{"tool": "{tools.REPLY}", "arguments": {{}}}}
 - "Que dia cansativo" -> {{"tool": "{tools.REPLY}", "arguments": {{}}}}
 
-It is now {now:%H:%M}."""
+Right now it is {describe_day(today)}, {now:%H:%M}."""
 
 
-def build_reply_prompt(results):
+def build_reply_prompt(question, results, memories, now):
     """Ask for the final answer, stating what was really done in this turn."""
     done = "\n".join(f"- {result}" for result in results) or (
         "- No tool was used. Nothing was saved, changed or removed."
     )
+    # The days, the memories and the question are repeated here, next to the answer. From the start
+    # of the prompt, the small model mixed up the days and forgot allergies.
+    today = now.date()
+    days = "\n".join(
+        f"- {name}{describe_day(today + timedelta(days=n))}"
+        for n, name in enumerate(["hoje: ", "amanhã: ", "depois de amanhã: ", *[""] * 5])
+    )
+    facts = "\n".join(f"- {memory}" for memory in memories)
+    known = f"About the user, only if it matters for the answer:\n{facts}\n" if facts else ""
     return f"""Now write the answer to the user's last message: plain text, no JSON.
 Tool results in this turn:
 {done}
+Days, only if the answer needs one:
+{days}
+{known}If the user asks about something said earlier, look for it in the whole conversation above.
+If the message is a general question, answer it with what you know, even if it is not about tasks.
 Never say you created, saved, completed or deleted anything that is not listed above.
 Mention an alert only if a result above does. Say when it comes, or that there will be none,
 exactly as the result says. The alert appears on the Orbit page, which has to be open.
-If something they asked for was not done, say so. Do not say you noted the request."""
+If something they asked for was not done, say so. Do not say you noted the request.
+
+The message to answer: {question}"""

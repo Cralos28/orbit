@@ -35,6 +35,18 @@ CREATE TABLE IF NOT EXISTS actions (
 );
 """
 
+# Index of the words in `messages`, ignoring accents. The trigger keeps it up to date.
+SEARCH_SCHEMA = """
+BEGIN IMMEDIATE;
+CREATE VIRTUAL TABLE IF NOT EXISTS messages_search USING fts5(
+    content, content='messages', content_rowid='id', tokenize='unicode61 remove_diacritics 2'
+);
+CREATE TRIGGER IF NOT EXISTS messages_search_insert AFTER INSERT ON messages BEGIN
+    INSERT INTO messages_search (rowid, content) VALUES (new.id, new.content);
+END;
+INSERT INTO messages_search (messages_search) VALUES ('rebuild');
+COMMIT;
+"""
 
 TASK_FIELDS = ("id", "title", "due_date", "due_time")
 SELECT_TASKS = f"SELECT {', '.join(TASK_FIELDS)} FROM tasks "
@@ -47,6 +59,8 @@ def connect(path):
     conn = sqlite3.connect(path)
     conn.executescript(SCHEMA)
     _add_missing_columns(conn)
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'messages_search'").fetchone():
+        conn.executescript(SEARCH_SCHEMA)
     return conn
 
 
@@ -76,6 +90,37 @@ def recent_messages(conn, limit):
         (limit,),
     ).fetchall()
     return [{"role": role, "content": content} for role, content in reversed(rows)]
+
+
+def search_exchanges(conn, words, limit, skip):
+    """Return the (day, question, answer) that best match any of the words, oldest first.
+
+    The `skip` newest messages are left out, because the model already sees them. So is all that
+    came before the last cutoff: it may name something the user asked to forget.
+    """
+    if not words:
+        return []
+    # Match the start of longer words, so that "consultas" also finds "consulta".
+    query = " OR ".join(f'"{word[: max(4, len(word) - 2)]}"*' for word in words)
+    rows = conn.execute(
+        "SELECT messages.id, role FROM messages_search "
+        "JOIN messages ON messages.id = messages_search.rowid "
+        "WHERE messages_search MATCH ? "
+        "AND messages.id > (SELECT COALESCE(MAX(message_id), 0) FROM history_cutoffs) "
+        "AND messages.id NOT IN (SELECT id FROM messages ORDER BY id DESC LIMIT ?) "
+        "ORDER BY messages_search.rank LIMIT ?",
+        (query, skip, limit * 2),
+    )
+    # A question and its answer are saved together, so their ids are consecutive.
+    questions = list(dict.fromkeys(i if role == "user" else i - 1 for i, role in rows))[:limit]
+    return [
+        conn.execute(
+            "SELECT date(q.created_at, 'localtime'), q.content, a.content "
+            "FROM messages q JOIN messages a ON a.id = q.id + 1 WHERE q.id = ?",
+            (question,),
+        ).fetchone()
+        for question in sorted(questions)
+    ]
 
 
 def _tasks(rows):

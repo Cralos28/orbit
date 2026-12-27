@@ -39,6 +39,20 @@ BREAD = ("Comprar pão", None, None)
 DENTIST = ("Ir ao dentista", "2027-03-15", "10:00")
 STORY = "Era uma vez um farol numa ilha pequena, guardado por um homem velho chamado Tomás."
 
+# Ten exchanges, enough to push what came before out of the recent messages.
+SMALL_TALK = tuple(
+    (question, "Está bem.")
+    for question in (
+        "Olá!", "O almoço estava ótimo.", "Vi um filme engraçado.", "Está sol.", "O gato dorme.",
+        "Vou fazer café.", "Que trânsito!", "A sopa ficou salgada.", "Gostei da música.", "Obrigado.",
+    )
+)
+
+
+def recall(text, *old, **want):
+    return Case("recall", text, history=(*old, *SMALL_TALK), **want)
+
+
 CASES = [
     new_task("Tenho de marcar consulta no oftalmologista.", ("oftalmo", None, None)),
     new_task("Tenho de pagar a água na sexta.", ("água", "2027-03-12", None)),
@@ -103,4 +117,21 @@ CASES = [
     Case("answer", "Qual é a capital da Austrália?", reply=("Camberra|Canberra",)),
     Case("answer", "Está a chover em Lisboa neste momento?",
          reply=(r"não (\w+ ){0,3}(tenho|consigo|sei|posso)",)),
+    recall("Que livro é que a minha irmã me recomendou?",
+           ("A minha irmã recomendou-me o livro Os Maias.", "É um clássico, boa leitura!"),
+           reply=("Maias",)),
+    recall("Em que hotel fiquei em Évora?",
+           ("Fiquei no hotel Moinho em Évora e gostei muito.", "Que bom!"), reply=("Moinho",)),
+    recall("O que é que o mecânico disse do carro?",
+           ("O mecânico diz que a avaria é do alternador.", "Espero que se resolva depressa."),
+           reply=("alternador",)),
+    recall("Qual é o código da porta do ginásio?",
+           ("O código da porta do ginásio é 4521.", "Certo."),
+           ("O código da porta do ginásio mudou para 7788.", "Certo."), reply=("7788",)),
+    recall("Em que hotel fiquei em Faro?",
+           ("Fiquei no hotel Moinho em Évora e gostei muito.", "Que bom!"), reply=(r"\bnão\b",)),
+    recall("A luz já está paga.", ("Tenho de pagar a luz.", "Criei a tarefa de pagar a luz."),
+           tasks=(LIGHT, BREAD), want_tasks=(BREAD,), want_completed=("luz",)),
+    recall("Tenho de comprar pregos.", ("Tenho de comprar tinta.", "Criei a tarefa."),
+           want_tasks=(("pregos", None, None),)),
 ]

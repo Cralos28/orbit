@@ -28,7 +28,7 @@ def step(tool, **arguments):
 
 
 def test_cases_are_unique():
-    assert len({case.text for case in CASES}) == len(CASES) == 40
+    assert len({case.text for case in CASES}) == len(CASES)
 
 
 @pytest.mark.parametrize("day, passes", [("sexta-feira", True), ("quinta-feira", False)])

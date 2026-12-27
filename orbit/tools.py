@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timedelta
 
 from orbit import config, db
-from orbit.dates import NEAR_DAYS, WEEKDAYS, describe_day, find_day
+from orbit.dates import DAY_PATTERN, NEAR_DAYS, WEEKDAYS, describe_day, find_day
 
 # Not a real tool: the model picks it when there is nothing left to do.
 REPLY = "reply"
@@ -52,7 +52,7 @@ def create_task(conn, title, due_date=None, due_time=None, in_minutes=None):
         try:
             day = find_day(due_date, now.date())
         except (TypeError, ValueError):
-            raise ToolError("due_date must be a day name or a valid YYYY-MM-DD.") from None
+            raise ToolError("due_date must be a valid day, such as sexta-feira or 8 de junho.") from None
         if day < now.date():
             raise ToolError(f"due_date {day} is in the past.")
         if clock and datetime.combine(day, clock) < now:
@@ -183,10 +183,10 @@ TOOLS = {
             "due_date": {
                 "anyOf": [
                     {"enum": [*NEAR_DAYS, *WEEKDAYS, None]},
-                    {"type": "string", "pattern": r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+                    {"type": "string", "pattern": DAY_PATTERN},
                 ],
                 "description": "Day as the user said it: hoje, amanhã, depois de amanhã or a "
-                "weekday such as sexta-feira. YYYY-MM-DD for other dates. Null if no day.",
+                "weekday such as sexta-feira. Other dates as dia 8 or 8 de junho. Null if no day.",
             },
             "due_time": {
                 "type": ["string", "null"],

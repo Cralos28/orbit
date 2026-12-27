@@ -6,12 +6,14 @@ from datetime import datetime
 import httpx
 
 from orbit import config, db, tools
+from orbit.context import build_history
 from orbit.prompt import build_reply_prompt, build_system_prompt
 
 MAX_ROUNDS = 5
 # The model's own defaults (temperature 1, presence penalty 1.5) made it skip tools.
 STEP_OPTIONS = {"temperature": 0, "presence_penalty": 0, "num_predict": 300}
-REPLY_OPTIONS = {"temperature": 0.5, "presence_penalty": 0}
+# At 0.5 the 4B model got more facts wrong. At 0 the answers would always be the same.
+REPLY_OPTIONS = {"temperature": 0.2, "presence_penalty": 0}
 NOTHING_DELETED = "Não apaguei nada."
 STOPPED = "Parei. O que já estava feito mantém-se."
 STOPPED_WRITING = "… (parado)"
@@ -55,20 +57,18 @@ class Stopped(Exception):
 
 def ask(client, conn, text, interface):
     """Answer the user, running the tools the model asks for, and save the exchange."""
+    system_prompt = build_system_prompt(
+        datetime.now(),
+        tools.list_memories(conn),
+        tools.list_tasks(conn),
+        tools.list_completed(conn),
+    )
     messages = [
-        {
-            "role": "system",
-            "content": build_system_prompt(
-                datetime.now(),
-                tools.list_memories(conn),
-                tools.list_tasks(conn),
-                tools.list_completed(conn),
-            ),
-        },
-        *db.recent_messages(conn, config.HISTORY_LIMIT),
+        {"role": "system", "content": system_prompt},
+        *build_history(conn, text, system_prompt),
         {"role": "user", "content": text},
     ]
-    turn = Turn(client, conn, messages, interface)
+    turn = Turn(client, conn, text, messages, interface)
     try:
         turn.run()
     except Stopped:
@@ -84,9 +84,10 @@ def ask(client, conn, text, interface):
 class Turn:
     """The work done to answer one message."""
 
-    def __init__(self, client, conn, messages, interface):
+    def __init__(self, client, conn, question, messages, interface):
         self.client = client
         self.conn = conn
+        self.question = question
         self.messages = messages
         self.interface = interface
         self.results = []
@@ -143,7 +144,12 @@ class Turn:
     def _reply(self):
         if self.results and all(r.startswith(tools.DELETED) for r in self.results):
             return
-        prompt = build_reply_prompt(self.results)
+        prompt = build_reply_prompt(
+            self.question,
+            self.results,
+            [memory["content"] for memory in db.list_memories(self.conn)],
+            datetime.now(),
+        )
         self.messages.append({"role": "system", "content": prompt})
         for piece in self._chat(REPLY_OPTIONS):
             self.replying = True
@@ -157,7 +163,7 @@ class Turn:
             model=config.MODEL,
             messages=self.messages,
             format=schema,
-            options=options,
+            options={**options, "num_ctx": config.CONTEXT_TOKENS},
             think=False,
             stream=True,
         )

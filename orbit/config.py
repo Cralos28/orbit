@@ -10,10 +10,12 @@ ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
 
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
-MODEL = os.getenv("MODEL", "qwen3.5:9b")
+MODEL = os.getenv("MODEL", "qwen3.5:4b")
 DB_PATH = ROOT / os.getenv("DB_PATH", "data/orbit.db")
 WEB_PORT = int(os.getenv("WEB_PORT", "8000"))
 # When to alert about tasks that have a date but no time.
 REMINDER_TIME = datetime.strptime(os.getenv("REMINDER_TIME", "09:00"), "%H:%M").strftime("%H:%M")
-# How many past messages are sent to the model with each request.
+# How much text the model can see at once. More needs more memory.
+CONTEXT_TOKENS = int(os.getenv("CONTEXT_TOKENS", "8192"))
+# How many past messages are sent to the model with each request, if they fit.
 HISTORY_LIMIT = int(os.getenv("HISTORY_LIMIT", "20"))

@@ -9,7 +9,7 @@ Home Assistant. Inspired by OpenJarvis, but written from scratch and simpler.
 It currently runs on a Windows PC. Later, Orbit moves to an always-on Raspberry Pi 5.
 
 Hardware: the planned PC has an RTX 3060 (12 GB). The laptop checked on 2026-12-27 has an
-RTX 3050 (4 GB), where `qwen3.5:9b` does not fit and runs mostly on the CPU.
+RTX 3050 (4 GB), where `qwen3.5:9b` runs mostly on the CPU. Carlos chose `qwen3.5:4b`, twice as fast.
 
 ## Current state
 
@@ -25,6 +25,9 @@ is due (at `REMINDER_TIME` if it has only a date). Alerts missed while Orbit was
 Nothing is shown while the page is closed.
 
 Answers appear as they are written, and can be stopped. Actions already done are kept.
+
+Old conversations are searched by the words of each message, and up to 3 excerpts go to the model.
+All memories are always sent: a word search would not link "satay" to a peanut allergy.
 
 ## Commands (PowerShell)
 
@@ -52,12 +55,14 @@ Answers appear as they are written, and can be stopped. Actions already done are
 - `orbit/tools.py`: available actions; new ones go in the `TOOLS` dictionary.
   A destructive one needs a `confirmation` function, which writes the question from the database
 - `orbit/config.py`: settings read from `.env`
-- `orbit/dates.py`: turns "amanhã" or "sexta-feira" into dates. The model never does date maths
+- `orbit/context.py`: chooses the messages the model sees: the recent ones that fit in
+  `CONTEXT_TOKENS`, and excerpts of older ones. The search does not go past the last forgotten memory
+- `orbit/dates.py`: turns "amanhã", "sexta-feira" or "15 de abril" into dates. The model never does date maths
 - `orbit/db.py`: SQLite, in `data/orbit.db`
 - `orbit/prompt.py`: system prompt. The code, not the model, tells the user what was deleted. Deleting a
   memory removes its text from the log and stops sending earlier messages to the model
 - `tests/`: tests, using a fake model
-- `evals/`: 40 sentences with the right outcome, run on the real model at a fixed date. Run it before and
+- `evals/`: 47 sentences with the right outcome, run on the real model at a fixed date. Run it before and
   after changing the prompt, the tools or the model. Never copy its sentences into the prompt
 
 ## Rules
@@ -82,9 +87,10 @@ v1.0.0 is released: chat, tasks, reminders, memories, confirmations, web page an
 **v2, a smarter Orbit** (branch `v2`):
 
 1. ~~**Evaluation**: measure each change and compare models.~~ (done)
-   On the RTX 3050 laptop, 2026-12-27: `qwen3.5:9b` 37/40 (median 11.1 s), `qwen3.5:4b` 33/40 (5.1 s),
+   First 40 sentences, RTX 3050 laptop, 2026-12-27: `qwen3.5:9b` 37/40 (median 11.1 s), `qwen3.5:4b` 33/40 (5.1 s),
    `qwen3.5:2b` 23/40 (1.9 s).
-2. **Memory search**: find old conversations and only the memories that matter, with SQLite FTS5.
+2. ~~**Memory search**: find old conversations, with SQLite FTS5.~~ (done)
+   `qwen3.5:4b`: 45/47 (median 4.9 s). One run is noisy: a written answer or two can change by chance.
 3. **More tools**: calculator, weather and web search. The last two send data outside, so they stay off
    until enabled in `.env`.
 4. **Think before answering**: split hard requests into steps, keep simple ones fast.
