@@ -1,0 +1,174 @@
+import http.client
+import json
+import threading
+import time
+
+import pytest
+
+import web
+from orbit import db
+
+
+class Site:
+    """A running server with a scripted `ask`, and a client that acts as its page."""
+
+    def __init__(self, path, monkeypatch):
+        self.path = path
+        self.seconds = 5
+        self.monkeypatch = monkeypatch
+        self.session = web.Session(None, path, self.seconds)
+        self.server = web.Server(0, self.session)
+        self.port = self.server.server_port
+        threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
+
+    def script(self, ask):
+        self.monkeypatch.setattr(web, "ask", ask)
+
+    def request(self, method, path, body=None, raw=None, **headers):
+        origin = f"http://127.0.0.1:{self.port}"
+        sent = {"Origin": origin, "Content-Type": "application/json"}
+        sent |= {name.replace("_", "-"): value for name, value in headers.items()}
+        sent = {name: value for name, value in sent.items() if value is not None}
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        data = raw if raw is not None else json.dumps(body) if body is not None else None
+        connection.request(method, path, data, sent)
+        response = connection.getresponse()
+        content = response.read()
+        connection.close()
+        return response, content
+
+    def post(self, path, body):
+        response, content = self.request("POST", path, body)
+        return response.status, json.loads(content)
+
+
+@pytest.fixture
+def site(tmp_path, monkeypatch):
+    running = Site(tmp_path / "orbit.db", monkeypatch)
+    yield running
+    running.server.shutdown()
+    running.server.server_close()
+
+
+def delete_after_confirmation(client, conn, text, confirm):
+    return "Apagado" if confirm("Apagar?\n  - Luz") else "Nada apagado"
+
+
+def test_listens_only_on_this_computer(site):
+    assert site.server.server_address[0] == "127.0.0.1"
+
+
+def test_serves_the_page_and_nothing_else(site):
+    for path in ("/", "/app.js", "/style.css"):
+        response, content = site.request("GET", path)
+        assert response.status == 200 and content
+        assert "default-src 'self'" in response.getheader("Content-Security-Policy")
+    for path in ("/.env", "/../.env", "/static/../.env", "/data/orbit.db"):
+        assert site.request("GET", path)[0].status == 404
+
+
+def test_message_is_answered_and_saved(site):
+    def answer(client, conn, text, confirm):
+        db.create_task(conn, "Luz", "2027-01-01")
+        db.save_exchange(conn, text, "Criei.")
+        return "Criei."
+
+    site.script(answer)
+    assert site.post("/api/messages", {"text": " olá "}) == (200, {"answer": "Criei."})
+    state = json.loads(site.request("GET", "/api/state")[1])
+    assert [m["content"] for m in state["messages"]] == ["olá", "Criei."]
+    assert state["tasks"] == [{"id": 1, "title": "Luz", "due_date": "2027-01-01"}]
+
+
+@pytest.mark.parametrize(
+    "accepted, expected",
+    [(True, "Apagado"), (False, "Nada apagado"), ("sim", "Nada apagado"), (None, "Nada apagado")],
+)
+def test_confirmation(site, accepted, expected):
+    site.script(delete_after_confirmation)
+    _, event = site.post("/api/messages", {"text": "apaga"})
+    assert event["confirm"]["question"] == "Apagar?\n  - Luz"
+    reply = {"id": event["confirm"]["id"], "accepted": accepted}
+    assert site.post("/api/confirm", reply) == (200, {"answer": expected})
+    assert site.post("/api/confirm", reply)[0] == 409
+
+
+def test_wrong_confirmation_id_is_refused(site):
+    site.script(delete_after_confirmation)
+    assert site.post("/api/confirm", {"id": None, "accepted": True})[0] == 409
+    _, event = site.post("/api/messages", {"text": "apaga"})
+    assert site.post("/api/confirm", {"id": "x", "accepted": True})[0] == 409
+    real = {"id": event["confirm"]["id"], "accepted": False}
+    assert site.post("/api/confirm", real) == (200, {"answer": "Nada apagado"})
+
+
+def test_no_answer_in_time_means_no(site):
+    answers = []
+
+    def record(client, conn, text, confirm):
+        answers.append(confirm("Apagar?"))
+        return "fim"
+
+    site.script(record)
+    site.session.confirm_seconds = 0.1
+    _, event = site.post("/api/messages", {"text": "apaga"})
+    deadline = time.monotonic() + 5
+    while not answers and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert answers == [False]
+    late = {"id": event["confirm"]["id"], "accepted": True}
+    assert site.post("/api/confirm", late)[0] == 409
+
+
+def test_one_message_at_a_time(site):
+    site.script(delete_after_confirmation)
+    _, event = site.post("/api/messages", {"text": "apaga"})
+    assert site.post("/api/messages", {"text": "outra"})[0] == 409
+    site.post("/api/confirm", {"id": event["confirm"]["id"], "accepted": False})
+    assert "confirm" in site.post("/api/messages", {"text": "apaga"})[1]
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Origin": "https://example.com"},
+        {"Origin": "null"},
+        {"Origin": None},
+        {"Host": "example.com"},
+        {"Content_Type": "text/plain"},
+    ],
+)
+def test_other_sites_cannot_send_messages(site, headers):
+    def fail(*args):
+        raise AssertionError("must not run")
+
+    site.script(fail)
+    response, _ = site.request("POST", "/api/messages", {"text": "olá"}, **headers)
+    assert response.status == 403
+
+
+def test_other_host_names_cannot_read(site):
+    assert site.request("GET", "/api/state", Host="example.com")[0].status == 403
+
+
+@pytest.mark.parametrize("raw", ["", "{", "[]", "{}", '{"text": 5}', '{"text": "  "}'])
+def test_invalid_messages(site, raw):
+    assert site.request("POST", "/api/messages", raw=raw)[0].status == 400
+
+
+def test_long_message_is_refused(site):
+    assert site.post("/api/messages", {"text": "a" * (web.MAX_TEXT + 1)})[0] == 400
+
+
+@pytest.mark.parametrize(
+    "error, text", [(ConnectionError(), "Ollama"), (RuntimeError("segredo"), "inesperado")]
+)
+def test_errors_are_explained_and_do_not_block_the_next_message(site, error, text, capsys):
+    def fail(*args):
+        raise error
+
+    site.script(fail)
+    for _ in range(2):
+        status, event = site.post("/api/messages", {"text": "olá"})
+        assert status == 200
+        assert text in event["error"] and "segredo" not in event["error"]

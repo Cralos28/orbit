@@ -3,7 +3,7 @@
 from ollama import Client, ResponseError
 
 from orbit import config, db
-from orbit.agent import ask
+from orbit.agent import ask, explain_error
 
 
 def confirm(question):
@@ -37,10 +37,8 @@ def main():
 
         try:
             print(f"Orbit: {ask(client, conn, text, confirm)}\n")
-        except ConnectionError:
-            print("Não consigo ligar ao Ollama. Confirma que está aberto.\n")
-        except ResponseError as error:
-            print(f"Erro do Ollama: {error.error}\n")
+        except (ConnectionError, ResponseError) as error:
+            print(f"{explain_error(error)}\n")
 
     conn.close()
 

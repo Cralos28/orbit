@@ -17,17 +17,22 @@ Done: terminal chat, history saved in SQLite, today's date and the next 7 days i
 tasks (create, list, complete, reopen, delete), memories (save, list, delete), confirmation before
 deleting, and a log of every action in the `actions` table.
 
-Not built yet: web interface, reminders. Orbit does not alert the user about anything.
+Also a local web interface with confirmation buttons.
+
+Not built yet: streaming, reminders. Orbit does not alert the user about anything.
 
 ## Commands (PowerShell)
 
 - Activate the environment: `.venv\Scripts\activate`
 - Install dependencies: `pip install -r requirements-dev.txt`
+- Web: `python web.py` (http://localhost:8000)
 - Terminal: `python main.py`
 - Tests: `python -m pytest`
 
 ## Structure
 
+- `web.py`: local web server, using only the standard library. It answers only its own page
+- `static/`: the web page, without a framework
 - `main.py`: terminal interface
 - `orbit/agent.py`: loop between the model and the tools. Each step the model must pick a tool or
   `reply` in JSON; with Ollama's normal tool calling it claimed actions it had not done
@@ -60,7 +65,7 @@ Not built yet: web interface, reminders. Orbit does not alert the user about any
    1. ~~Settings, saved history and dates in the prompt~~ (done)
    2. ~~Tasks and memories, as tools the model can call~~ (done)
    3. ~~Confirmation before deleting, and an action log~~ (done)
-   4. Web interface, without a framework
+   4. ~~Web interface, without a framework~~ (done)
 2. **Streaming replies**, so text appears as it is generated.
 3. **Reminders**: notify when a task is due.
 4. **Home Assistant**: read states and control devices through the REST API. Only devices on an allowlist; token in `.env`.

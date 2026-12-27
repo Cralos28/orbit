@@ -16,6 +16,13 @@ GAVE_UP = (
 )
 
 
+def explain_error(error):
+    """Turn an Ollama failure into a message for the user."""
+    if isinstance(error, ConnectionError):
+        return "Não consigo ligar ao Ollama. Confirma que está aberto."
+    return f"Erro do Ollama: {error.error}"
+
+
 def ask(client, conn, text, confirm):
     """Answer the user, running the tools the model asks for, and save the exchange.
 
