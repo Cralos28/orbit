@@ -24,7 +24,7 @@ Tasks can have a time. The web page shows an alert, and a browser notification i
 is due (at `REMINDER_TIME` if it has only a date). Alerts missed while Orbit was off appear later.
 Nothing is shown while the page is closed.
 
-Not built yet: streaming.
+Answers appear as they are written, and can be stopped. Actions already done are kept.
 
 ## Commands (PowerShell)
 
@@ -46,9 +46,12 @@ Not built yet: streaming.
 - `main.py`: terminal interface
 - `orbit/agent.py`: loop between the model and the tools. Each step the model must pick a tool or
   `reply` in JSON; with Ollama's normal tool calling it claimed actions it had not done
+- `Interface`, in `orbit/agent.py`: what the web page and the terminal implement to show text and
+  actions, ask for confirmation and stop
 - `orbit/tools.py`: available actions; new ones go in the `TOOLS` dictionary.
   A destructive one needs a `confirmation` function, which writes the question from the database
 - `orbit/config.py`: settings read from `.env`
+- `orbit/dates.py`: turns "amanhã" or "sexta-feira" into dates. The model never does date maths
 - `orbit/db.py`: SQLite, in `data/orbit.db`
 - `orbit/prompt.py`: system prompt. The code, not the model, tells the user what was deleted. Deleting a
   memory removes its text from the log and stops sending earlier messages to the model
@@ -76,7 +79,7 @@ Not built yet: streaming.
    2. ~~Tasks and memories, as tools the model can call~~ (done)
    3. ~~Confirmation before deleting, and an action log~~ (done)
    4. ~~Web interface~~ (done)
-2. **Streaming replies**, so text appears as it is generated.
+2. ~~**Streaming replies**, so text appears as it is generated.~~ (done)
 3. ~~**Reminders**: notify when a task is due.~~ (done, while the web page is open)
 4. **Home Assistant**: read states and control devices through the REST API. Only devices on an allowlist; token in `.env`.
 5. **Login and profiles**: Carlos controls everything, his brother only his own room. Permissions

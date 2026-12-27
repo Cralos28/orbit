@@ -17,18 +17,38 @@ function Message({ message }) {
   return <div className={`message ${message.role}`}>{message.content}</div>;
 }
 
-export default function Chat({ messages, status, confirmation, onSend, onConfirm }) {
+export default function Chat({
+  messages,
+  draft,
+  status,
+  confirmation,
+  onSend,
+  onStop,
+  onConfirm,
+}) {
   const [text, setText] = useState("");
-  const end = useRef(null);
+  const list = useRef(null);
+  const following = useRef(true); // False while the user reads earlier messages.
   const input = useRef(null);
 
   useEffect(() => {
-    end.current.scrollIntoView({ block: "end" });
-  }, [messages, status]);
+    if (messages.at(-1)?.role === "user") following.current = true;
+  }, [messages]);
+
+  useEffect(() => {
+    if (following.current) list.current.scrollTop = list.current.scrollHeight;
+  }, [messages, draft, status]);
 
   useEffect(() => {
     if (status === "idle") input.current.focus();
   }, [status]);
+
+  const working = status === "thinking" || status === "stopping";
+
+  function handleScroll() {
+    const { scrollTop, scrollHeight, clientHeight } = list.current;
+    following.current = scrollHeight - scrollTop - clientHeight < 40;
+  }
 
   function submit(event) {
     event.preventDefault();
@@ -39,7 +59,14 @@ export default function Chat({ messages, status, confirmation, onSend, onConfirm
 
   return (
     <>
-      <div className="messages" role="log" aria-label="Conversa" tabIndex="0">
+      <div
+        className="messages"
+        ref={list}
+        onScroll={handleScroll}
+        role="log"
+        aria-label="Conversa"
+        tabIndex="0"
+      >
         <div className="column">
           {messages.length === 0 && status === "idle" && (
             <p className="empty">
@@ -49,12 +76,18 @@ export default function Chat({ messages, status, confirmation, onSend, onConfirm
           {messages.map((message, index) => (
             <Message key={index} message={message} />
           ))}
-          {status === "thinking" && (
-            <div className="thinking">
-              <span className="orbit" aria-hidden="true" /> A pensar…
+          {draft && (
+            // Screen readers get the finished answer, not every piece.
+            <div className="message assistant" aria-hidden="true">
+              {draft}
             </div>
           )}
-          <div ref={end} />
+          {working && (!draft || status === "stopping") && (
+            <div className="thinking">
+              <span className="orbit" aria-hidden="true" />
+              {status === "stopping" ? "A parar…" : "A pensar…"}
+            </div>
+          )}
         </div>
       </div>
 
@@ -75,9 +108,15 @@ export default function Chat({ messages, status, confirmation, onSend, onConfirm
             autoComplete="off"
             placeholder="Escreve ao Orbit"
           />
-          <button className="primary" disabled={status !== "idle"}>
-            Enviar
-          </button>
+          {working ? (
+            <button key="stop" type="button" onClick={onStop} disabled={status === "stopping"}>
+              Parar
+            </button>
+          ) : (
+            <button key="send" className="primary" disabled={status !== "idle"}>
+              Enviar
+            </button>
+          )}
         </form>
       </div>
     </>

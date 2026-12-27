@@ -3,6 +3,8 @@
 import json
 from datetime import datetime
 
+import httpx
+
 from orbit import config, db, tools
 from orbit.prompt import build_reply_prompt, build_system_prompt
 
@@ -11,6 +13,8 @@ MAX_ROUNDS = 5
 STEP_OPTIONS = {"temperature": 0, "presence_penalty": 0, "num_predict": 300}
 REPLY_OPTIONS = {"temperature": 0.5, "presence_penalty": 0}
 NOTHING_DELETED = "Não apaguei nada."
+STOPPED = "Parei. O que já estava feito mantém-se."
+STOPPED_WRITING = "… (parado)"
 GAVE_UP = (
     "Não consegui terminar este pedido. Algumas ações podem já ter sido feitas, "
     "por isso confirma antes de repetir."
@@ -24,12 +28,33 @@ def explain_error(error):
     return f"Erro do Ollama: {error.error}"
 
 
-def ask(client, conn, text, confirm, on_action=lambda card: None):
-    """Answer the user, running the tools the model asks for, and save the exchange.
+class Interface:
+    """How the agent talks to the user. The web page and the terminal have their own.
 
-    `confirm` asks the user a yes/no question before anything is deleted.
-    `on_action` receives a card for each action done, see `tools.card`.
+    The defaults show nothing and refuse every confirmation.
     """
+
+    def confirm(self, question):
+        """Ask a yes/no question. Nothing is deleted unless this returns True."""
+        return False
+
+    def show_action(self, card):
+        """Show an action that was done, see `tools.card`."""
+
+    def show_text(self, piece):
+        """Show the next piece of the answer. All the pieces together are the answer."""
+
+    def stopped(self):
+        """Tell whether the user asked to stop."""
+        return False
+
+
+class Stopped(Exception):
+    """The user asked to stop."""
+
+
+def ask(client, conn, text, interface):
+    """Answer the user, running the tools the model asks for, and save the exchange."""
     messages = [
         {
             "role": "system",
@@ -43,76 +68,109 @@ def ask(client, conn, text, confirm, on_action=lambda card: None):
         *db.recent_messages(conn, config.HISTORY_LIMIT),
         {"role": "user", "content": text},
     ]
-    used = set()
-    answer = _run_loop(client, conn, messages, confirm, used, on_action)
+    turn = Turn(client, conn, messages, interface)
+    try:
+        turn.run()
+    except Stopped:
+        turn.say(STOPPED_WRITING if turn.replying else STOPPED)
+    answer = "".join(turn.said).strip()
     db.save_exchange(conn, text, answer)
-    if "delete_memories" in used:
+    if turn.forgot:
         # This exchange names the forgotten fact too, so the model must not see it again.
         db.cut_history(conn)
     return answer
 
 
-def _run_loop(client, conn, messages, confirm, used, on_action):
-    """Let the model pick one tool at a time until it chooses to reply.
+class Turn:
+    """The work done to answer one message."""
 
-    With Ollama's normal tool calling, the local model often said "Criei a tarefa"
-    without calling anything. Forcing a JSON choice at each step avoids that.
-    """
-    already_called = set()
-    results = []
-    for _ in range(MAX_ROUNDS):
-        step = _chat(client, messages, STEP_OPTIONS, tools.step_schema(conn))
+    def __init__(self, client, conn, messages, interface):
+        self.client = client
+        self.conn = conn
+        self.messages = messages
+        self.interface = interface
+        self.results = []
+        self.said = []
+        self.replying = False  # The model has started to write the answer.
+        self.forgot = False  # A memory was deleted.
+
+    def say(self, text):
+        self.said.append(text)
+        self.interface.show_text(text)
+
+    def run(self):
+        """Let the model pick one tool at a time until it chooses to reply.
+
+        With Ollama's normal tool calling, the local model often said "Criei a tarefa"
+        without calling anything. Forcing a JSON choice at each step avoids that.
+        """
+        already_called = set()
+        for _ in range(MAX_ROUNDS):
+            step = "".join(self._chat(STEP_OPTIONS, tools.step_schema(self.conn)))
+            try:
+                choice = json.loads(step)
+                name, arguments = choice["tool"], dict(choice["arguments"])
+            except (ValueError, KeyError, TypeError):
+                break
+            if name == tools.REPLY:
+                return self._reply()
+
+            key = (name, json.dumps(arguments, sort_keys=True))
+            if key in already_called:
+                result = f"You already did this. Choose {tools.REPLY}."
+            else:
+                already_called.add(key)
+                result = self._run_tool(name, arguments)
+            if result == tools.DECLINED:
+                # A "no" ends the request, so the model cannot insist.
+                return self.say(NOTHING_DELETED)
+            self.messages.append({"role": "assistant", "content": step})
+            self.messages.append({"role": "tool", "tool_name": name, "content": result})
+        self.say(GAVE_UP)
+
+    def _run_tool(self, name, arguments):
+        result = tools.run(self.conn, name, arguments, self.interface.confirm)
+        self.results.append(result)
+        if result.startswith(tools.DELETED):
+            # What was deleted is always stated by the code, not the model.
+            self.say(f"{result}\n")
+            self.forgot = self.forgot or name == "delete_memories"
+        card = tools.card(self.conn, name, arguments, result)
+        if card:
+            self.interface.show_action(card)
+        return result
+
+    def _reply(self):
+        if self.results and all(r.startswith(tools.DELETED) for r in self.results):
+            return
+        prompt = build_reply_prompt(self.results)
+        self.messages.append({"role": "system", "content": prompt})
+        for piece in self._chat(REPLY_OPTIONS):
+            self.replying = True
+            self.say(piece)
+        if not self.replying:
+            self.say(GAVE_UP)
+
+    def _chat(self, options, schema=None):
+        """Yield the model's text as it is written. Leaving early makes Ollama stop too."""
+        stream = self.client.chat(
+            model=config.MODEL,
+            messages=self.messages,
+            format=schema,
+            options=options,
+            think=False,
+            stream=True,
+        )
         try:
-            choice = json.loads(step)
-            name, arguments = choice["tool"], dict(choice["arguments"])
-        except (ValueError, KeyError, TypeError):
-            return _give_up(results)
-        if name == tools.REPLY:
-            return _reply(client, messages, results)
-
-        key = (name, json.dumps(arguments, sort_keys=True))
-        if key in already_called:
-            result = f"You already did this. Choose {tools.REPLY}."
-        else:
-            already_called.add(key)
-            result = tools.run(conn, name, arguments, confirm)
-            results.append(result)
-            if tools.succeeded(result):
-                used.add(name)
-            card = tools.card(conn, name, arguments, result)
-            if card:
-                on_action(card)
-        messages.append({"role": "assistant", "content": step})
-        messages.append({"role": "tool", "tool_name": name, "content": result})
-        if result == tools.DECLINED:
-            # A "no" ends the request, so the model cannot insist.
-            return "\n".join([*_deleted(results), NOTHING_DELETED])
-    return _give_up(results)
-
-
-def _reply(client, messages, results):
-    """Write the answer. What was deleted is always stated by the code, not the model."""
-    deleted = _deleted(results)
-    if deleted and len(deleted) == len(results):
-        return "\n".join(deleted)
-    messages.append({"role": "system", "content": build_reply_prompt(results)})
-    return "\n".join([*deleted, _chat(client, messages, REPLY_OPTIONS) or GAVE_UP])
-
-
-def _chat(client, messages, options, schema=None):
-    response = client.chat(
-        model=config.MODEL,
-        messages=messages,
-        format=schema,
-        options=options,
-        think=False,
-    )
-    return response.message.content
-
-
-def _give_up(results):
-    return "\n".join([*_deleted(results), GAVE_UP])
-
-
-def _deleted(results):
-    return [result for result in results if result.startswith(tools.DELETED)]
+            for part in stream:
+                if self.interface.stopped():
+                    raise Stopped
+                if part.message.content:
+                    yield part.message.content
+        except httpx.TransportError as error:
+            # When streaming, the Ollama library does not turn this into a ConnectionError.
+            raise ConnectionError(str(error)) from None
+        finally:
+            stream.close()
+        if self.interface.stopped():
+            raise Stopped

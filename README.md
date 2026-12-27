@@ -1,1 +1,53 @@
-# orbit
+# Orbit
+
+A personal AI assistant that speaks European Portuguese and runs at home, on local models through
+[Ollama](https://ollama.com). Your conversations, tasks and memories stay in a SQLite file on your
+computer.
+
+## What it does
+
+- Chats in European Portuguese, in the browser or the terminal. Answers appear as they are written
+  and can be stopped.
+- Creates, lists, completes, reopens and deletes tasks, with dates and times said naturally:
+  "lembra-me na sexta às três e meia".
+- Shows an alert when a task is due, while the web page is open.
+- Remembers facts you ask it to remember, and forgets them when you ask.
+- Always asks before deleting, and logs every action.
+
+## Setup
+
+You need Python 3.12 and Ollama. The default model, `qwen3.5:9b`, runs best on a graphics card with
+more than 4 GB of memory; with 4 GB it works, but slowly.
+
+```
+ollama pull qwen3.5:9b
+git clone https://github.com/Cralos28/orbit.git
+cd orbit
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+python web.py
+```
+
+On Linux, activate with `source .venv/bin/activate`. Orbit has only been tested on Windows so far.
+
+Then open http://localhost:8000. For the terminal version, run `python main.py`.
+
+To change the model, port or reminder time, copy `.env.example` to `.env` and edit it.
+
+## Limits
+
+- There is no login, so the web server only accepts connections from the same computer.
+- Alerts are not shown while the page is closed. They appear the next time you open it.
+- The model can misunderstand a request. Check the action cards, which show what was really done.
+
+## Development
+
+```
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+The page is written in React, in `frontend/`. After changing it, run `npm --prefix frontend install`
+once and `npm --prefix frontend run build`. The built page in `static/` is committed, so Node is not
+needed to run Orbit.

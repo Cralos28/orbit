@@ -5,18 +5,22 @@ from datetime import datetime
 from ollama import Client, ResponseError
 
 from orbit import config, db
-from orbit.agent import ask, explain_error
+from orbit.agent import Interface, ask, explain_error
 
 
-def confirm(question):
-    """Ask before deleting. Anything other than a clear yes means no."""
-    print(question)
-    try:
-        answer = input("Escreve 'sim' para confirmar: ")
-    except (KeyboardInterrupt, EOFError):
-        print()
-        return False
-    return answer.strip().lower() == "sim"
+class Terminal(Interface):
+    def confirm(self, question):
+        """Ask before deleting. Anything other than a clear yes means no."""
+        print(question)
+        try:
+            answer = input("Escreve 'sim' para confirmar: ")
+        except (KeyboardInterrupt, EOFError):
+            print()
+            return False
+        return answer.strip().lower() == "sim"
+
+    def show_text(self, piece):
+        print(piece, end="", flush=True)
 
 
 def show_alerts(conn, shown):
@@ -48,9 +52,13 @@ def main():
             continue
 
         try:
-            print(f"Orbit: {ask(client, conn, text, confirm)}\n")
+            print("Orbit: ", end="", flush=True)
+            ask(client, conn, text, Terminal())
+            print("\n")
         except (ConnectionError, ResponseError) as error:
             print(f"{explain_error(error)}\n")
+        except KeyboardInterrupt:
+            print("\nParei. O que já estava feito mantém-se.\n")
 
     conn.close()
 

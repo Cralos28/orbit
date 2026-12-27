@@ -32,7 +32,7 @@ def test_create_list_and_complete_task(conn):
     "name, arguments",
     [
         ("create_task", {"title": "  "}),
-        ("create_task", {"title": "x", "due_date": "sexta"}),
+        ("create_task", {"title": "x", "due_date": "um dia"}),
         ("create_task", {"title": "x", "due_date": "2027-02-30", "due_time": None}),
         ("create_task", {"title": "x", "due_date": YESTERDAY}),
         ("create_task", {}),
@@ -179,13 +179,14 @@ def at_18h(monkeypatch):
 @pytest.mark.parametrize(
     "due_date, due_time, alert",
     [
-        ("2026-12-27", "18:05", "2026-12-27 at 18:05"),
-        ("2026-12-28", "9:00", "2026-12-28 at 09:00"),
-        ("2026-12-28", None, f"2026-12-28 at {config.REMINDER_TIME}"),
+        ("2026-12-27", "18:05", "domingo, 27 de dezembro de 2026 at 18:05"),
+        ("2026-12-28", "9:00", "segunda-feira, 28 de dezembro de 2026 at 09:00"),
+        ("sexta-feira", "15:30", "sexta-feira, 1 de janeiro de 2027 at 15:30"),
+        ("2026-12-28", None, f"segunda-feira, 28 de dezembro de 2026 at {config.REMINDER_TIME}"),
         ("2026-12-27", None, "no alert"),
         (None, None, "no alert"),
-        (None, "19:00", "2026-12-27 at 19:00"),
-        (None, "07:00", "2026-12-28 at 07:00"),
+        (None, "19:00", "domingo, 27 de dezembro de 2026 at 19:00"),
+        (None, "07:00", "segunda-feira, 28 de dezembro de 2026 at 07:00"),
     ],
 )
 def test_result_states_the_alert(conn, at_18h, due_date, due_time, alert):
@@ -209,7 +210,7 @@ def test_task_for_today_after_the_usual_hour_does_not_alert(conn, at_18h):
 
 
 @pytest.mark.parametrize(
-    "minutes, alert", [(45, "2026-12-27 at 18:50"), (360, "2026-12-28 at 00:05")]
+    "minutes, alert", [(45, "domingo, 27 de dezembro de 2026 at 18:50"), (360, "segunda-feira, 28 de dezembro de 2026 at 00:05")]
 )
 def test_minutes_from_now_are_added_by_the_code(conn, at_18h, minutes, alert):
     assert alert in run(conn, "create_task", {"title": "Luz", "in_minutes": minutes})

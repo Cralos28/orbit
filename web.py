@@ -14,10 +14,11 @@ import httpx
 from ollama import Client, ResponseError
 
 from orbit import config, db, tools
-from orbit.agent import ask, explain_error
+from orbit.agent import Interface, ask, explain_error
 
 HOST = "127.0.0.1"
 CONFIRM_SECONDS = 60
+LAST_EVENTS = {"answer", "error", "confirm"}
 MAX_BODY = 20_000
 MAX_TEXT = 4_000
 HEALTH_SECONDS = 3
@@ -40,8 +41,8 @@ class Expired(Exception):
 class Session:
     """Handles one message at a time, in a thread that can pause for a confirmation.
 
-    `send` and `confirm` return the next thing to show: an answer, an error or a question.
-    Answers and errors come with the cards of the actions done.
+    `send` and `confirm` return a queue of events to show. Each event is a dictionary with
+    one key: `text` and `action` while working, then one of `LAST_EVENTS`.
     """
 
     def __init__(self, client, db_path, confirm_seconds=CONFIRM_SECONDS, health_client=None):
@@ -51,15 +52,21 @@ class Session:
         self.confirm_seconds = confirm_seconds
         db.connect(db_path).close()  # Update the database once, before requests arrive.
         self._busy = threading.Lock()
+        self._stop = threading.Event()
         self._pending_lock = threading.Lock()
         self._pending = None  # (id, queue for the user's yes/no, queue for the next event)
 
     def send(self, text):
         if not self._busy.acquire(blocking=False):
             raise Busy
+        self._stop.clear()
         events = queue.Queue()
         threading.Thread(target=self._work, args=(text, events), daemon=True).start()
-        return events.get()
+        return events
+
+    def stop(self):
+        """Ask the current message to stop. Actions already done are kept."""
+        self._stop.set()
 
     def confirm(self, confirmation_id, accepted):
         with self._pending_lock:
@@ -68,7 +75,7 @@ class Session:
             _, answers, events = self._pending
             self._pending = None
             answers.put(accepted is True)
-        return events.get()
+        return events
 
     def state(self):
         conn = db.connect(self.db_path)
@@ -123,28 +130,23 @@ class Session:
         events.put(event)
 
     def _answer(self, text, events):
-        actions = []
         try:
             conn = db.connect(self.db_path)
             try:
-                answer = ask(
-                    self.client,
-                    conn,
-                    text,
-                    lambda question: self._ask_user(question, events),
-                    actions.append,
-                )
+                answer = ask(self.client, conn, text, Page(self, events))
             finally:
                 conn.close()
-            return {"answer": answer, "actions": actions}
+            return {"answer": answer}
         except (ConnectionError, ResponseError) as error:
-            return {"error": explain_error(error), "actions": actions}
+            return {"error": explain_error(error)}
         except Exception:
             traceback.print_exc()
-            text = "Ocorreu um erro inesperado. Vê os detalhes no terminal."
-            return {"error": text, "actions": actions}
+            return {"error": "Ocorreu um erro inesperado. Vê os detalhes no terminal."}
 
-    def _ask_user(self, question, events):
+    def stopped(self):
+        return self._stop.is_set()
+
+    def ask_user(self, question, events):
         """Show the question and wait. No answer in time means no."""
         answers = queue.Queue()
         confirmation_id = secrets.token_hex(16)
@@ -166,6 +168,26 @@ class Session:
                 self._pending = None
             # An answer may have arrived just before the lock was taken.
             return False if answers.empty() else answers.get()
+
+
+class Page(Interface):
+    """Sends what the agent shows to the web page."""
+
+    def __init__(self, session, events):
+        self.session = session
+        self.events = events
+
+    def confirm(self, question):
+        return self.session.ask_user(question, self.events)
+
+    def show_action(self, card):
+        self.events.put({"action": card})
+
+    def show_text(self, piece):
+        self.events.put({"text": piece})
+
+    def stopped(self):
+        return self.session.stopped()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -195,15 +217,18 @@ class Handler(BaseHTTPRequestHandler):
                 text = body.get("text")
                 if not isinstance(text, str) or not 0 < len(text.strip()) <= MAX_TEXT:
                     return self._send_json(400, {"error": "Mensagem vazia ou longa demais."})
-                return self._send_json(200, session.send(text.strip()))
+                return self._send_events(session.send(text.strip()))
             if self.path == "/api/alerts":
                 task_id, done = body.get("id"), body.get("done")
                 if type(task_id) is not int or type(done) is not bool:
                     return self._send_json(400, {"error": "Pedido inválido."})
                 return self._send_json(200, session.answer_alert(task_id, done))
             if self.path == "/api/confirm":
-                event = session.confirm(body.get("id"), body.get("accepted"))
-                return self._send_json(200, event)
+                events = session.confirm(body.get("id"), body.get("accepted"))
+                return self._send_events(events)
+            if self.path == "/api/stop":
+                session.stop()
+                return self._send_json(200, {})
         except Busy:
             return self._send_json(
                 409, {"error": "Ainda estou a tratar do pedido anterior. Tenta daqui a pouco."}
@@ -245,21 +270,38 @@ class Handler(BaseHTTPRequestHandler):
         body = json.dumps(data, ensure_ascii=False).encode()
         self._send(status, body, "application/json; charset=utf-8")
 
+    def _send_events(self, events):
+        """Send each event as a line of JSON, as soon as it happens."""
+        try:
+            self._send_headers(200, "application/x-ndjson; charset=utf-8")
+            while True:
+                event = events.get()
+                self.wfile.write(json.dumps(event, ensure_ascii=False).encode() + b"\n")
+                if LAST_EVENTS & event.keys():
+                    break
+        except ConnectionError:
+            pass  # The page was closed. The answer is still saved in the history.
+        self.close_connection = True
+
     def _send(self, status, body, content_type):
         try:
-            self.send_response(status)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header(
-                "Content-Security-Policy",
-                "default-src 'self'; img-src data:; frame-ancestors 'none'",
-            )
-            self.end_headers()
+            self._send_headers(status, content_type, len(body))
             self.wfile.write(body)
         except ConnectionError:
             pass  # The page was closed while waiting.
+
+    def _send_headers(self, status, content_type, length=None):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        if length is not None:
+            self.send_header("Content-Length", str(length))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; img-src data:; frame-ancestors 'none'",
+        )
+        self.end_headers()
 
     def log_message(self, *args):
         pass

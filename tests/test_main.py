@@ -10,7 +10,7 @@ from orbit import db
 )
 def test_only_a_clear_yes_confirms(monkeypatch, answer, expected):
     monkeypatch.setattr("builtins.input", lambda prompt: answer)
-    assert main.confirm("Apagar?") is expected
+    assert main.Terminal().confirm("Apagar?") is expected
 
 
 def test_interrupting_the_confirmation_means_no(monkeypatch):
@@ -18,7 +18,7 @@ def test_interrupting_the_confirmation_means_no(monkeypatch):
         raise KeyboardInterrupt
 
     monkeypatch.setattr("builtins.input", interrupt)
-    assert main.confirm("Apagar?") is False
+    assert main.Terminal().confirm("Apagar?") is False
 
 
 def test_terminal_shows_each_alert_once(conn, capsys):

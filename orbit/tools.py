@@ -4,6 +4,7 @@ import json
 from datetime import datetime, timedelta
 
 from orbit import config, db
+from orbit.dates import NEAR_DAYS, WEEKDAYS, describe_day, find_day
 
 # Not a real tool: the model picks it when there is nothing left to do.
 REPLY = "reply"
@@ -28,13 +29,6 @@ def _now():
     return datetime.now()
 
 
-def _parse(value, pattern, message):
-    try:
-        return datetime.strptime(value, pattern)
-    except (TypeError, ValueError):
-        raise ToolError(message) from None
-
-
 def create_task(conn, title, due_date=None, due_time=None, in_minutes=None):
     title = _required_text(title, "title")
     now = _now().replace(second=0, microsecond=0)
@@ -49,11 +43,16 @@ def create_task(conn, title, due_date=None, due_time=None, in_minutes=None):
 
     clock = None
     if due_time:
-        clock = _parse(due_time, "%H:%M", "due_time must be a valid time, as HH:MM.").time()
+        try:
+            clock = datetime.strptime(due_time, "%H:%M").time()
+        except (TypeError, ValueError):
+            raise ToolError("due_time must be a valid time, as HH:MM.") from None
         due_time = f"{clock:%H:%M}"
     if due_date:
-        message = "due_date must be a valid date, as YYYY-MM-DD."
-        day = _parse(due_date, "%Y-%m-%d", message).date()
+        try:
+            day = find_day(due_date, now.date())
+        except (TypeError, ValueError):
+            raise ToolError("due_date must be a day name or a valid YYYY-MM-DD.") from None
         if day < now.date():
             raise ToolError(f"due_date {day} is in the past.")
         if clock and datetime.combine(day, clock) < now:
@@ -69,7 +68,7 @@ def create_task(conn, title, due_date=None, due_time=None, in_minutes=None):
     alert = bool(due_time) or f"{due_date} {config.REMINDER_TIME}" > f"{now:%Y-%m-%d %H:%M}"
     task_id = db.create_task(conn, title, due_date, due_time or None, alert)
     if alert:
-        when = f"The Orbit page will alert the user on {due_date} at "
+        when = f"The Orbit page will alert the user on {describe_day(day)} at "
         when += due_time or config.REMINDER_TIME
     else:
         when = f"There will be no alert, because it is past {config.REMINDER_TIME} today"
@@ -182,8 +181,12 @@ TOOLS = {
                 "description": "Short title in European Portuguese, without date or time.",
             },
             "due_date": {
-                "type": ["string", "null"],
-                "description": "YYYY-MM-DD, or null if the user gave no day.",
+                "anyOf": [
+                    {"enum": [*NEAR_DAYS, *WEEKDAYS, None]},
+                    {"type": "string", "pattern": r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+                ],
+                "description": "Day as the user said it: hoje, amanhã, depois de amanhã or a "
+                "weekday such as sexta-feira. YYYY-MM-DD for other dates. Null if no day.",
             },
             "due_time": {
                 "type": ["string", "null"],

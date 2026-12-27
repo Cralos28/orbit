@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import Alerts from "./Alerts.jsx";
-import { request } from "./api.js";
+import { request, stream } from "./api.js";
 import Chat from "./Chat.jsx";
 import Sidebar from "./Sidebar.jsx";
 import useAlerts from "./useAlerts.js";
@@ -20,8 +20,10 @@ export default function App() {
   const [messages, setMessages] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [memories, setMemories] = useState([]);
+  const [draft, setDraft] = useState(""); // The answer while it is being written.
   const [confirmation, setConfirmation] = useState(null);
-  const [status, setStatus] = useState("loading"); // loading, idle, thinking or confirming
+  // loading, idle, thinking, stopping or confirming
+  const [status, setStatus] = useState("loading");
   const [health, setHealth] = useState({ model: "", problem: null });
   const [theme, setTheme] = useState(savedTheme);
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 700);
@@ -76,24 +78,36 @@ export default function App() {
     }
   }, [theme]);
 
-  // Send a request and show what comes back: an answer, an error or a confirmation.
+  // Send a request and show what comes back, until an answer, an error or a confirmation.
   async function exchange(path, body) {
     setStatus("thinking");
-    const result = await request(path, body);
-    if (result.confirm) {
-      setConfirmation(result.confirm);
-      setStatus("confirming");
-      return;
+    for await (const event of stream(path, body)) {
+      if (event.text) {
+        setDraft((current) => current + event.text);
+      } else if (event.action) {
+        add({ role: "action", action: event.action });
+      } else if (event.confirm) {
+        setConfirmation(event.confirm);
+        setStatus("confirming");
+        return;
+      } else {
+        setDraft("");
+        add(
+          event.error
+            ? { role: "error", content: event.error }
+            : { role: "assistant", content: event.answer }
+        );
+        if (event.error) checkHealth();
+      }
     }
-    const actions = (result.actions ?? []).map((action) => ({ role: "action", action }));
-    const reply = result.error
-      ? { role: "error", content: result.error }
-      : { role: "assistant", content: result.answer };
-    add(...actions, reply);
     await loadState();
     check();
     setStatus("idle");
-    if (result.error) checkHealth();
+  }
+
+  function stop() {
+    setStatus("stopping");
+    request("/api/stop", {});
   }
 
   function send(text) {
@@ -144,9 +158,11 @@ export default function App() {
         <Alerts alerts={alerts} onAnswer={answerAlert} />
         <Chat
           messages={messages}
+          draft={draft}
           status={status}
           confirmation={confirmation}
           onSend={send}
+          onStop={stop}
           onConfirm={answerConfirmation}
         />
       </main>

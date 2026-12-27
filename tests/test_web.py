@@ -43,8 +43,13 @@ class Site:
         return response, content
 
     def post(self, path, body):
+        """Return the status and the last event."""
+        status, events = self.events(path, body)
+        return status, events[-1]
+
+    def events(self, path, body):
         response, content = self.request("POST", path, body)
-        return response.status, json.loads(content)
+        return response.status, [json.loads(line) for line in content.splitlines()]
 
 
 @pytest.fixture
@@ -55,8 +60,8 @@ def site(tmp_path, monkeypatch):
     running.server.server_close()
 
 
-def delete_after_confirmation(client, conn, text, confirm, on_action):
-    return "Apagado" if confirm("Apagar?\n  - Luz") else "Nada apagado"
+def delete_after_confirmation(client, conn, text, page):
+    return "Apagado" if page.confirm("Apagar?\n  - Luz") else "Nada apagado"
 
 
 def test_listens_only_on_this_computer(site):
@@ -73,17 +78,17 @@ def test_serves_the_page_and_nothing_else(site):
 
 
 def test_message_is_answered_and_saved(site):
-    def answer(client, conn, text, confirm, on_action):
+    def answer(client, conn, text, page):
         db.create_task(conn, "Luz", "2027-01-01")
         db.save_memory(conn, "Gosta de chá")
-        on_action(CARD)
+        page.show_action(CARD)
         db.save_exchange(conn, text, "Criei.")
         return "Criei."
 
     site.script(answer)
-    assert site.post("/api/messages", {"text": " olá "}) == (
+    assert site.events("/api/messages", {"text": " olá "}) == (
         200,
-        {"answer": "Criei.", "actions": [CARD]},
+        [{"action": CARD}, {"answer": "Criei."}],
     )
     state = json.loads(site.request("GET", "/api/state")[1])
     assert [m["content"] for m in state["messages"]] == ["olá", "Criei."]
@@ -100,7 +105,7 @@ def test_confirmation(site, accepted, expected):
     _, event = site.post("/api/messages", {"text": "apaga"})
     assert event["confirm"]["question"] == "Apagar?\n  - Luz"
     reply = {"id": event["confirm"]["id"], "accepted": accepted}
-    assert site.post("/api/confirm", reply) == (200, {"answer": expected, "actions": []})
+    assert site.post("/api/confirm", reply) == (200, {"answer": expected})
     assert site.post("/api/confirm", reply)[0] == 409
 
 
@@ -112,15 +117,15 @@ def test_wrong_confirmation_id_is_refused(site):
     real = {"id": event["confirm"]["id"], "accepted": False}
     assert site.post("/api/confirm", real) == (
         200,
-        {"answer": "Nada apagado", "actions": []},
+        {"answer": "Nada apagado"},
     )
 
 
 def test_no_answer_in_time_means_no(site):
     answers = []
 
-    def record(client, conn, text, confirm, on_action):
-        answers.append(confirm("Apagar?"))
+    def record(client, conn, text, page):
+        answers.append(page.confirm("Apagar?"))
         return "fim"
 
     site.script(record)
@@ -251,3 +256,34 @@ def test_alerts_can_be_dismissed_or_completed(site):
 @pytest.mark.parametrize("body", [{}, {"id": "1", "done": True}, {"id": 1, "done": "sim"}])
 def test_invalid_alert_answers(site, body):
     assert site.post("/api/alerts", body)[0] == 400
+
+
+def test_text_arrives_while_the_answer_is_being_written(site):
+    release = threading.Event()
+
+    def answer(client, conn, text, page):
+        page.show_text("um")
+        release.wait(5)
+        page.show_text(" dois")
+        return "um dois"
+
+    site.script(answer)
+    connection = http.client.HTTPConnection("127.0.0.1", site.port, timeout=5)
+    headers = {"Origin": f"http://127.0.0.1:{site.port}", "Content-Type": "application/json"}
+    connection.request("POST", "/api/messages", '{"text": "conta"}', headers)
+    response = connection.getresponse()
+    assert json.loads(response.readline()) == {"text": "um"}
+    release.set()
+    assert [json.loads(line) for line in response] == [{"text": " dois"}, {"answer": "um dois"}]
+    connection.close()
+
+
+def test_stop_reaches_only_the_current_message(site):
+    def answer(client, conn, text, page):
+        if text == "longa":
+            site.post("/api/stop", {})
+        return "parado" if page.stopped() else "completa"
+
+    site.script(answer)
+    assert site.post("/api/messages", {"text": "longa"}) == (200, {"answer": "parado"})
+    assert site.post("/api/messages", {"text": "curta"}) == (200, {"answer": "completa"})

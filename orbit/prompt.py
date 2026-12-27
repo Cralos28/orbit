@@ -3,42 +3,12 @@
 from datetime import timedelta
 
 from orbit import tools
-
-# Fixed lists instead of the system locale, which differs between Windows and Linux.
-WEEKDAYS = [
-    "segunda-feira",
-    "terça-feira",
-    "quarta-feira",
-    "quinta-feira",
-    "sexta-feira",
-    "sábado",
-    "domingo",
-]
-MONTHS = [
-    "janeiro",
-    "fevereiro",
-    "março",
-    "abril",
-    "maio",
-    "junho",
-    "julho",
-    "agosto",
-    "setembro",
-    "outubro",
-    "novembro",
-    "dezembro",
-]
-
-
-def describe_day(day):
-    weekday = WEEKDAYS[day.weekday()]
-    return f"{weekday}, {day.day} de {MONTHS[day.month - 1]} de {day.year}"
+from orbit.dates import describe_day
 
 
 def build_system_prompt(now, memories, tasks, completed):
     """Build the prompt, listing the next days so the model does no date maths."""
     today = now.date()
-    tomorrow = (today + timedelta(days=1)).isoformat()
     next_days = "\n".join(
         f"- {describe_day(day)} = {day.isoformat()}"
         for day in (today + timedelta(days=n) for n in range(1, 8))
@@ -50,10 +20,9 @@ Address the user informally as "tu", never as "você".
 Today is {describe_day(today)} = {today.isoformat()}.
 Next days:
 {next_days}
-Use this list to work out dates such as "amanhã" or "na sexta".
-Copy the weekday and date exactly as they appear on the matching line.
+In replies, copy the weekday and date exactly as they appear on the matching line.
 A weekday always means the next one on this list, never today.
-Use the YYYY-MM-DD form only in tool arguments, never in replies.
+Never use the YYYY-MM-DD form in replies.
 
 What you know about the user:
 {memories}
@@ -72,6 +41,8 @@ Tools:
 Rules for tools:
 - When the user mentions something they have to do, or asks for a reminder, create a task.
   Include the due date and time if they gave them, otherwise use null. Never invent them.
+  For due_date write the day as the user said it, such as "amanhã" or "sexta-feira": the
+  program finds the date. Use YYYY-MM-DD only if the user gave a day of the month.
   For a time without a day, use null for due_date: the program picks the right day.
   For "daqui a" some minutes or hours, use only in_minutes: the program adds them.
 - When the user says something is done, compare it with the open tasks above. Use
@@ -90,8 +61,9 @@ Rules for tools:
 
 When asked for the next step, answer in JSON. Examples:
 - "Preciso de comprar pão" -> {{"tool": "create_task", "arguments": {{"title": "Comprar pão", "due_date": null, "due_time": null, "in_minutes": null}}}}
-- "Amanhã tenho de lavar o carro" -> {{"tool": "create_task", "arguments": {{"title": "Lavar o carro", "due_date": "{tomorrow}", "due_time": null, "in_minutes": null}}}}
-- "Avisa-me amanhã às cinco da tarde para ir ao ginásio" -> {{"tool": "create_task", "arguments": {{"title": "Ir ao ginásio", "due_date": "{tomorrow}", "due_time": "17:00", "in_minutes": null}}}}
+- "Amanhã tenho de lavar o carro" -> {{"tool": "create_task", "arguments": {{"title": "Lavar o carro", "due_date": "amanhã", "due_time": null, "in_minutes": null}}}}
+- "Avisa-me amanhã às cinco da tarde para ir ao ginásio" -> {{"tool": "create_task", "arguments": {{"title": "Ir ao ginásio", "due_date": "amanhã", "due_time": "17:00", "in_minutes": null}}}}
+- "Na terça tenho de ir às Finanças" -> {{"tool": "create_task", "arguments": {{"title": "Ir às Finanças", "due_date": "terça-feira", "due_time": null, "in_minutes": null}}}}
 - "Lembra-me às 6 da manhã de regar a horta" -> {{"tool": "create_task", "arguments": {{"title": "Regar a horta", "due_date": null, "due_time": "06:00", "in_minutes": null}}}}
 - "Daqui a hora e meia tenho de ir buscar o Rui" -> {{"tool": "create_task", "arguments": {{"title": "Ir buscar o Rui", "due_date": null, "due_time": null, "in_minutes": 90}}}}
 - "Fica a saber que sou vegetariano" -> {{"tool": "save_memory", "arguments": {{"content": "É vegetariano"}}}}
