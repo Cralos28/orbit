@@ -1,44 +1,38 @@
-import os
+"""Terminal interface."""
 
-from dotenv import load_dotenv
 from ollama import Client, ResponseError
 
-load_dotenv()
+from orbit import config, db
+from orbit.agent import ask
 
-MODEL = os.getenv("MODEL", "qwen3.5:9b")
-client = Client(host=os.getenv("OLLAMA_HOST", "http://localhost:11434"))
 
-SYSTEM = "És o Orbit, um assistente pessoal. Responde em português europeu, de forma breve."
-historico = [{"role": "system", "content": SYSTEM}]
+def main():
+    client = Client(host=config.OLLAMA_HOST)
+    conn = db.connect(config.DB_PATH)
+    print("Orbit pronto. Escreve 'sair' para terminar.\n")
 
-print("Orbit pronto. Escreve 'sair' para terminar.\n")
+    while True:
+        try:
+            text = input("Tu: ").strip()
+        except (KeyboardInterrupt, EOFError):
+            print("\nAté já!")
+            break
 
-while True:
-    try:
-        texto = input("Tu: ").strip()
-    except (KeyboardInterrupt, EOFError):
-        print("\nAté já!")
-        break
+        if text.lower() == "sair":
+            print("Até já!")
+            break
+        if not text:
+            continue
 
-    if texto.lower() == "sair":
-        print("Até já!")
-        break
-    if not texto:
-        continue
+        try:
+            print(f"Orbit: {ask(client, conn, text)}\n")
+        except ConnectionError:
+            print("Não consigo ligar ao Ollama. Confirma que está aberto.\n")
+        except ResponseError as error:
+            print(f"Erro do Ollama: {error.error}\n")
 
-    historico.append({"role": "user", "content": texto})
+    conn.close()
 
-    try:
-        resposta = client.chat(model=MODEL, messages=historico, think=False)
-    except ConnectionError:
-        print("Não consigo ligar ao Ollama. Confirma que está aberto.\n")
-        historico.pop()
-        continue
-    except ResponseError as erro:
-        print(f"Erro do Ollama: {erro.error}\n")
-        historico.pop()
-        continue
 
-    conteudo = resposta.message.content
-    print(f"Orbit: {conteudo}\n")
-    historico.append({"role": "assistant", "content": conteudo})
+if __name__ == "__main__":
+    main()

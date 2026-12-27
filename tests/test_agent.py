@@ -1,0 +1,72 @@
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from orbit import agent, db
+
+
+def step(tool, **arguments):
+    return json.dumps({"tool": tool, "arguments": arguments})
+
+
+class FakeClient:
+    """Replies with the given texts in order, repeating the last one."""
+
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.requests = []
+
+    def chat(self, model, messages, format, options, think):
+        self.requests.append(list(messages))
+        if not self.replies:
+            raise ConnectionError
+        text = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
+        return SimpleNamespace(message=SimpleNamespace(content=text))
+
+
+def test_sends_history_and_memories_and_saves_exchange(conn):
+    db.save_exchange(conn, "before", "earlier answer")
+    db.save_memory(conn, "É alérgico a amendoim")
+    db.create_task(conn, "Pagar a luz")
+    client = FakeClient(step("reply"), "new answer")
+
+    assert agent.ask(client, conn, "now") == "new answer"
+    system, *rest = client.requests[0]
+    assert "É alérgico a amendoim" in system["content"]
+    assert "id 1: Pagar a luz" in system["content"]
+    assert [m["content"] for m in rest] == ["before", "earlier answer", "now"]
+    assert "No tool was used" in client.requests[-1][-1]["content"]
+    assert len(db.recent_messages(conn, 10)) == 4
+
+
+def test_saves_nothing_when_ollama_is_down(conn):
+    with pytest.raises(ConnectionError):
+        agent.ask(FakeClient(), conn, "hello")
+    assert db.recent_messages(conn, 10) == []
+
+
+def test_error_goes_back_to_the_model_which_can_correct_it(conn):
+    client = FakeClient(
+        step("create_task", title="Luz", due_date="sexta"),
+        step("create_task", title="Luz", due_date=None),
+        step("reply"),
+        "Feito.",
+    )
+    assert agent.ask(client, conn, "luz") == "Feito."
+    assert client.requests[1][-1]["content"].startswith("Error")
+    assert "Task 1 created: Luz" in client.requests[-1][-1]["content"]
+    assert [t["title"] for t in db.open_tasks(conn)] == ["Luz"]
+    assert [m["content"] for m in db.recent_messages(conn, 10)] == ["luz", "Feito."]
+
+
+def test_repeated_call_runs_once_and_loop_stops(conn):
+    client = FakeClient(step("create_task", title="Luz", due_date=None))
+    assert agent.ask(client, conn, "luz") == agent.GAVE_UP
+    assert len(client.requests) == agent.MAX_ROUNDS
+    assert len(db.open_tasks(conn)) == 1
+
+
+@pytest.mark.parametrize("text", ["", "not json", "[]", '{"tool": "reply"}'])
+def test_invalid_step_gives_up(conn, text):
+    assert agent.ask(FakeClient(text), conn, "luz") == agent.GAVE_UP

@@ -1,0 +1,68 @@
+# Orbit
+
+## Goal
+
+Personal AI assistant that speaks European Portuguese and runs at home on local models (Ollama).
+It chats, remembers what matters, manages tasks and, later, controls the house through
+Home Assistant. Inspired by OpenJarvis, but written from scratch and simpler.
+
+It currently runs on a Windows PC. Later, Orbit moves to an always-on Raspberry Pi 5.
+
+Hardware: the planned PC has an RTX 3060 (12 GB). The laptop checked on 2026-12-27 has an
+RTX 3050 (4 GB), where `qwen3.5:9b` does not fit and runs mostly on the CPU.
+
+## Current state
+
+Done: terminal chat, history saved in SQLite, today's date and the next 7 days in the prompt,
+tasks (create, list, complete) and memories (save, list).
+
+Not built yet: deleting, confirmations, action log, web interface.
+
+## Commands (PowerShell)
+
+- Activate the environment: `.venv\Scripts\activate`
+- Install dependencies: `pip install -r requirements-dev.txt`
+- Terminal: `python main.py`
+- Tests: `python -m pytest`
+
+## Structure
+
+- `main.py`: terminal interface
+- `orbit/agent.py`: loop between the model and the tools. Each step the model must pick a tool or
+  `reply` in JSON; with Ollama's normal tool calling it claimed actions it had not done
+- `orbit/tools.py`: available actions; new ones go in the `TOOLS` dictionary
+- `orbit/config.py`: settings read from `.env`
+- `orbit/db.py`: SQLite, in `data/orbit.db`
+- `orbit/prompt.py`: system prompt
+- `tests/`: tests, using a fake model
+
+## Rules
+
+- Code, comments, file names and documentation in English. What Orbit says to the user stays
+  in European Portuguese.
+- Simplicity first: no new dependencies or abstractions without a clear need.
+- Must work on Windows and Linux ARM: use `pathlib` and nothing Windows-only.
+- Addresses, models and tokens only in `.env`, which never goes to Git. Keep `.env.example` updated.
+- Destructive or sensitive actions must ask the user for confirmation in code. The model never
+  decides alone.
+- Model text is displayed with `textContent`, never with `innerHTML`.
+- The web server stays on `127.0.0.1` until there is a login.
+- Every new feature comes with tests, and all of them must pass before a commit.
+- One step at a time. Before writing code, explain the plan in a few lines and wait for approval.
+  Carlos wants to understand and learn from the project.
+
+## Next steps
+
+1. **Rebuild the base**, validating each part with the real Ollama:
+   1. ~~Settings, saved history and dates in the prompt~~ (done)
+   2. ~~Tasks and memories, as tools the model can call~~ (done)
+   3. Confirmation before deleting, and an action log
+   4. Web interface, without a framework
+2. **Streaming replies**, so text appears as it is generated.
+3. **Reminders**: notify when a task is due.
+4. **Home Assistant**: read states and control devices through the REST API. Only devices on an allowlist; token in `.env`.
+5. **Login and profiles**: Carlos controls everything, his brother only his own room. Permissions
+   are checked in code, not in the prompt.
+6. **Move to the Raspberry Pi**: Docker, automatic start, database backups and a plan for when
+   the PC is off.
+7. **Voice** in European Portuguese, activated by "Hey Orbit".
