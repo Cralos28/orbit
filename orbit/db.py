@@ -20,6 +20,13 @@ CREATE TABLE IF NOT EXISTS memories (
     id INTEGER PRIMARY KEY,
     content TEXT NOT NULL UNIQUE
 );
+CREATE TABLE IF NOT EXISTS actions (
+    id INTEGER PRIMARY KEY,
+    tool TEXT NOT NULL,
+    arguments TEXT NOT NULL,
+    result TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 
@@ -87,4 +94,40 @@ def save_memory(conn, content):
 
 
 def list_memories(conn):
-    return [row[0] for row in conn.execute("SELECT content FROM memories ORDER BY id")]
+    rows = conn.execute("SELECT id, content FROM memories ORDER BY id")
+    return [{"id": i, "content": content} for i, content in rows]
+
+
+def completed_tasks(conn, limit=5):
+    """Return the tasks completed last, most recent first."""
+    rows = conn.execute(
+        "SELECT id, title, due_date FROM tasks WHERE completed_at IS NOT NULL "
+        "ORDER BY completed_at DESC, id DESC LIMIT ?",
+        (limit,),
+    )
+    return [{"id": i, "title": title, "due_date": due} for i, title, due in rows]
+
+
+def reopen_task(conn, task_id):
+    with conn:
+        conn.execute("UPDATE tasks SET completed_at = NULL WHERE id = ?", (task_id,))
+
+
+def delete_tasks(conn, ids):
+    """Delete all the given tasks, or none if something fails."""
+    with conn:
+        conn.executemany("DELETE FROM tasks WHERE id = ?", [(i,) for i in ids])
+
+
+def delete_memories(conn, ids):
+    """Delete all the given memories, or none if something fails."""
+    with conn:
+        conn.executemany("DELETE FROM memories WHERE id = ?", [(i,) for i in ids])
+
+
+def log_action(conn, tool, arguments, result):
+    with conn:
+        conn.execute(
+            "INSERT INTO actions (tool, arguments, result) VALUES (?, ?, ?)",
+            (tool, arguments, result),
+        )

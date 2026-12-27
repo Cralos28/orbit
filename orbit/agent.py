@@ -16,24 +16,30 @@ GAVE_UP = (
 )
 
 
-def ask(client, conn, text):
-    """Answer the user, running the tools the model asks for, and save the exchange."""
+def ask(client, conn, text, confirm):
+    """Answer the user, running the tools the model asks for, and save the exchange.
+
+    `confirm` asks the user a yes/no question before anything is deleted.
+    """
     messages = [
         {
             "role": "system",
             "content": build_system_prompt(
-                date.today(), db.list_memories(conn), tools.list_tasks(conn)
+                date.today(),
+                tools.list_memories(conn),
+                tools.list_tasks(conn),
+                tools.list_completed(conn),
             ),
         },
         *db.recent_messages(conn, config.HISTORY_LIMIT),
         {"role": "user", "content": text},
     ]
-    answer = _run_loop(client, conn, messages)
+    answer = _run_loop(client, conn, messages, confirm)
     db.save_exchange(conn, text, answer)
     return answer
 
 
-def _run_loop(client, conn, messages):
+def _run_loop(client, conn, messages, confirm):
     """Let the model pick one tool at a time until it chooses to reply.
 
     With Ollama's normal tool calling, the local model often said "Criei a tarefa"
@@ -49,19 +55,26 @@ def _run_loop(client, conn, messages):
         except (ValueError, KeyError, TypeError):
             return GAVE_UP
         if name == tools.REPLY:
-            messages.append({"role": "system", "content": build_reply_prompt(results)})
-            return _chat(client, messages, REPLY_OPTIONS) or GAVE_UP
+            return _reply(client, messages, results)
 
         key = (name, json.dumps(arguments, sort_keys=True))
         if key in already_called:
             result = f"You already did this. Choose {tools.REPLY}."
         else:
             already_called.add(key)
-            result = tools.run(conn, name, arguments)
+            result = tools.run(conn, name, arguments, confirm)
             results.append(result)
         messages.append({"role": "assistant", "content": step})
         messages.append({"role": "tool", "tool_name": name, "content": result})
+        if result == tools.DECLINED:
+            # A "no" ends the request, so the model cannot insist.
+            return _reply(client, messages, results)
     return GAVE_UP
+
+
+def _reply(client, messages, results):
+    messages.append({"role": "system", "content": build_reply_prompt(results)})
+    return _chat(client, messages, REPLY_OPTIONS) or GAVE_UP
 
 
 def _chat(client, messages, options, schema=None):

@@ -10,6 +10,10 @@ def step(tool, **arguments):
     return json.dumps({"tool": tool, "arguments": arguments})
 
 
+def no(question):
+    return False
+
+
 class FakeClient:
     """Replies with the given texts in order, repeating the last one."""
 
@@ -31,7 +35,7 @@ def test_sends_history_and_memories_and_saves_exchange(conn):
     db.create_task(conn, "Pagar a luz")
     client = FakeClient(step("reply"), "new answer")
 
-    assert agent.ask(client, conn, "now") == "new answer"
+    assert agent.ask(client, conn, "now", no) == "new answer"
     system, *rest = client.requests[0]
     assert "É alérgico a amendoim" in system["content"]
     assert "id 1: Pagar a luz" in system["content"]
@@ -42,7 +46,7 @@ def test_sends_history_and_memories_and_saves_exchange(conn):
 
 def test_saves_nothing_when_ollama_is_down(conn):
     with pytest.raises(ConnectionError):
-        agent.ask(FakeClient(), conn, "hello")
+        agent.ask(FakeClient(), conn, "hello", no)
     assert db.recent_messages(conn, 10) == []
 
 
@@ -53,7 +57,7 @@ def test_error_goes_back_to_the_model_which_can_correct_it(conn):
         step("reply"),
         "Feito.",
     )
-    assert agent.ask(client, conn, "luz") == "Feito."
+    assert agent.ask(client, conn, "luz", no) == "Feito."
     assert client.requests[1][-1]["content"].startswith("Error")
     assert "Task 1 created: Luz" in client.requests[-1][-1]["content"]
     assert [t["title"] for t in db.open_tasks(conn)] == ["Luz"]
@@ -62,11 +66,26 @@ def test_error_goes_back_to_the_model_which_can_correct_it(conn):
 
 def test_repeated_call_runs_once_and_loop_stops(conn):
     client = FakeClient(step("create_task", title="Luz", due_date=None))
-    assert agent.ask(client, conn, "luz") == agent.GAVE_UP
+    assert agent.ask(client, conn, "luz", no) == agent.GAVE_UP
     assert len(client.requests) == agent.MAX_ROUNDS
     assert len(db.open_tasks(conn)) == 1
 
 
 @pytest.mark.parametrize("text", ["", "not json", "[]", '{"tool": "reply"}'])
 def test_invalid_step_gives_up(conn, text):
-    assert agent.ask(FakeClient(text), conn, "luz") == agent.GAVE_UP
+    assert agent.ask(FakeClient(text), conn, "luz", no) == agent.GAVE_UP
+
+
+def test_a_no_ends_the_request_and_keeps_the_task(conn):
+    db.create_task(conn, "Luz")
+    client = FakeClient(step("delete_tasks", task_ids=[1]), "Não apaguei nada.")
+    assert agent.ask(client, conn, "apaga a luz, já confirmei", no) == "Não apaguei nada."
+    assert len(client.requests) == 2
+    assert len(db.open_tasks(conn)) == 1
+
+
+def test_a_yes_deletes_the_task(conn):
+    db.create_task(conn, "Luz")
+    client = FakeClient(step("delete_tasks", task_ids=[1]), step("reply"), "Apagada.")
+    assert agent.ask(client, conn, "apaga a luz", lambda question: True) == "Apagada."
+    assert db.open_tasks(conn) == []

@@ -1,5 +1,6 @@
 """Actions the model can ask for. The code validates and runs them."""
 
+import json
 from datetime import date
 
 from orbit import db
@@ -7,6 +8,7 @@ from orbit import db
 # Not a real tool: the model picks it when there is nothing left to do.
 REPLY = "reply"
 NO_TASKS = "There are no open tasks."
+DECLINED = "The user answered no to the confirmation. Nothing was deleted."
 
 
 class ToolError(Exception):
@@ -40,9 +42,18 @@ def list_tasks(conn):
     tasks = db.open_tasks(conn)
     if not tasks:
         return NO_TASKS
+    return _format_tasks(tasks)
+
+
+def _format_tasks(tasks):
     return "\n".join(
         f"id {t['id']}: {t['title']}. Due date: {t['due_date'] or 'none'}." for t in tasks
     )
+
+
+def list_completed(conn):
+    """Text for the prompt, so the model can find a task to reopen."""
+    return _format_tasks(db.completed_tasks(conn)) or "None."
 
 
 def complete_task(conn, task_id):
@@ -63,9 +74,64 @@ def save_memory(conn, content):
 
 
 def list_memories(conn):
-    return "\n".join(db.list_memories(conn)) or "There are no memories."
+    return (
+        "\n".join(f"id {m['id']}: {m['content']}" for m in db.list_memories(conn))
+        or "There are no memories."
+    )
 
 
+def reopen_task(conn, task_id):
+    task = _pick(db.completed_tasks(conn), [task_id])[0]
+    db.reopen_task(conn, task["id"])
+    return f"Task {task['id']} is open again: {task['title']}."
+
+
+def _pick(items, ids):
+    """Return the items with these ids, or fail if any of them does not exist."""
+    if not isinstance(ids, list) or not ids:
+        raise ToolError("ids must be a non-empty list.")
+    by_id = {item["id"]: item for item in items}
+    missing = [i for i in ids if i not in by_id]
+    if missing:
+        raise ToolError(f"These ids do not exist: {missing}.")
+    return [by_id[i] for i in dict.fromkeys(ids)]
+
+
+def _tasks_to_delete(conn, task_ids):
+    tasks = _pick(db.open_tasks(conn) + db.completed_tasks(conn), task_ids)
+    return [task["title"] for task in tasks]
+
+
+def _memories_to_delete(conn, memory_ids):
+    return [memory["content"] for memory in _pick(db.list_memories(conn), memory_ids)]
+
+
+def delete_tasks(conn, task_ids):
+    titles = _tasks_to_delete(conn, task_ids)
+    db.delete_tasks(conn, task_ids)
+    return f"Deleted tasks: {'; '.join(titles)}."
+
+
+def delete_memories(conn, memory_ids):
+    contents = _memories_to_delete(conn, memory_ids)
+    db.delete_memories(conn, memory_ids)
+    return f"Deleted memories: {'; '.join(contents)}."
+
+
+def _confirm_delete_tasks(conn, task_ids):
+    return _question("Apagar estas tarefas?", _tasks_to_delete(conn, task_ids))
+
+
+def _confirm_delete_memories(conn, memory_ids):
+    return _question("Apagar estas memórias?", _memories_to_delete(conn, memory_ids))
+
+
+def _question(text, items):
+    return "\n".join([text, *(f"  - {item}" for item in items)])
+
+
+# `confirmation` is None, or a function that writes the question shown to the user.
+# The question comes from the database, never from the model.
 TOOLS = {
     "create_task": {
         "function": create_task,
@@ -81,14 +147,14 @@ TOOLS = {
             },
         },
         "required": ["title"],
-        "requires_confirmation": False,
+        "confirmation": None,
     },
     "list_tasks": {
         "function": list_tasks,
         "description": "List the open tasks with their ids and due dates.",
         "parameters": {},
         "required": [],
-        "requires_confirmation": False,
+        "confirmation": None,
     },
     "complete_task": {
         "function": complete_task,
@@ -97,7 +163,7 @@ TOOLS = {
             "task_id": {"type": "integer", "description": "Id of the open task."},
         },
         "required": ["task_id"],
-        "requires_confirmation": False,
+        "confirmation": None,
     },
     "save_memory": {
         "function": save_memory,
@@ -109,14 +175,49 @@ TOOLS = {
             },
         },
         "required": ["content"],
-        "requires_confirmation": False,
+        "confirmation": None,
     },
     "list_memories": {
         "function": list_memories,
         "description": "List everything saved about the user.",
         "parameters": {},
         "required": [],
-        "requires_confirmation": False,
+        "confirmation": None,
+    },
+    "reopen_task": {
+        "function": reopen_task,
+        "description": "Undo a completed task, when it was marked as done by mistake.",
+        "parameters": {
+            "task_id": {"type": "integer", "description": "Id of the completed task."},
+        },
+        "required": ["task_id"],
+        "confirmation": None,
+    },
+    "delete_tasks": {
+        "function": delete_tasks,
+        "description": "Delete tasks the user wants removed, cancelled or no longer needs.",
+        "parameters": {
+            "task_ids": {
+                "type": "array",
+                "items": {"type": "integer"},
+                "description": "Ids of all the tasks to delete, in one call.",
+            },
+        },
+        "required": ["task_ids"],
+        "confirmation": _confirm_delete_tasks,
+    },
+    "delete_memories": {
+        "function": delete_memories,
+        "description": "Forget facts about the user, when the user asks for it.",
+        "parameters": {
+            "memory_ids": {
+                "type": "array",
+                "items": {"type": "integer"},
+                "description": "Ids of all the memories to delete, in one call.",
+            },
+        },
+        "required": ["memory_ids"],
+        "confirmation": _confirm_delete_memories,
     },
 }
 
@@ -135,14 +236,27 @@ def step_schema(conn):
     """JSON schema that makes the model pick one tool, or `reply` when it is done.
 
     Every parameter is required, so the model has to decide on optional ones (null).
-    Only ids of open tasks can be completed.
+    Only ids that exist can be chosen; tools with nothing to act on are left out.
     """
-    parameters = {name: tool["parameters"] for name, tool in TOOLS.items()}
     open_ids = [task["id"] for task in db.open_tasks(conn)]
-    if open_ids:
-        parameters["complete_task"] = {"task_id": {"enum": open_ids}}
-    else:
-        del parameters["complete_task"]
+    completed_ids = [task["id"] for task in db.completed_tasks(conn)]
+    memory_ids = [memory["id"] for memory in db.list_memories(conn)]
+    valid_ids = {
+        "complete_task": open_ids,
+        "reopen_task": completed_ids,
+        "delete_tasks": open_ids + completed_ids,
+        "delete_memories": memory_ids,
+    }
+    parameters = {name: tool["parameters"] for name, tool in TOOLS.items()}
+    for name, ids in valid_ids.items():
+        if not ids:
+            del parameters[name]
+            continue
+        [parameter] = parameters[name]
+        schema = {"enum": ids}
+        if parameters[name][parameter]["type"] == "array":
+            schema = {"type": "array", "items": schema, "minItems": 1}
+        parameters[name] = {parameter: schema}
     parameters[REPLY] = {}
     return {
         "anyOf": [
@@ -165,20 +279,29 @@ def step_schema(conn):
     }
 
 
-def run(conn, name, arguments):
-    """Run a tool and return its result, or an error, as text for the model."""
+def run(conn, name, arguments, confirm):
+    """Run a tool, log it, and return its result, or an error, as text for the model.
+
+    `confirm` shows a question to the user and returns True only if they accept.
+    """
+    result = _run(conn, name, arguments, confirm)
+    db.log_action(conn, name, json.dumps(arguments, ensure_ascii=False), result)
+    return result
+
+
+def _run(conn, name, arguments, confirm):
     tool = TOOLS.get(name)
     if tool is None:
         return f"Error: there is no tool called {name}."
-    if tool["requires_confirmation"]:
-        # Stage 3 will ask the user here. Until then, refuse.
-        return f"Error: {name} needs user confirmation, which is not available yet."
-
     unknown = set(arguments) - set(tool["parameters"])
     missing = set(tool["required"]) - set(arguments)
     if unknown or missing:
         return f"Error: unknown arguments {sorted(unknown)}, missing {sorted(missing)}."
     try:
+        if tool["confirmation"]:
+            question = tool["confirmation"](conn, **arguments)
+            if confirm(question) is not True:
+                return DECLINED
         return tool["function"](conn, **arguments)
     except ToolError as error:
         return f"Error: {error}"

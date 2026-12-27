@@ -14,9 +14,10 @@ RTX 3050 (4 GB), where `qwen3.5:9b` does not fit and runs mostly on the CPU.
 ## Current state
 
 Done: terminal chat, history saved in SQLite, today's date and the next 7 days in the prompt,
-tasks (create, list, complete) and memories (save, list).
+tasks (create, list, complete, reopen, delete), memories (save, list, delete), confirmation before
+deleting, and a log of every action in the `actions` table.
 
-Not built yet: deleting, confirmations, action log, web interface.
+Not built yet: web interface, reminders. Orbit does not alert the user about anything.
 
 ## Commands (PowerShell)
 
@@ -30,7 +31,8 @@ Not built yet: deleting, confirmations, action log, web interface.
 - `main.py`: terminal interface
 - `orbit/agent.py`: loop between the model and the tools. Each step the model must pick a tool or
   `reply` in JSON; with Ollama's normal tool calling it claimed actions it had not done
-- `orbit/tools.py`: available actions; new ones go in the `TOOLS` dictionary
+- `orbit/tools.py`: available actions; new ones go in the `TOOLS` dictionary.
+  A destructive one needs a `confirmation` function, which writes the question from the database
 - `orbit/config.py`: settings read from `.env`
 - `orbit/db.py`: SQLite, in `data/orbit.db`
 - `orbit/prompt.py`: system prompt
@@ -56,7 +58,7 @@ Not built yet: deleting, confirmations, action log, web interface.
 1. **Rebuild the base**, validating each part with the real Ollama:
    1. ~~Settings, saved history and dates in the prompt~~ (done)
    2. ~~Tasks and memories, as tools the model can call~~ (done)
-   3. Confirmation before deleting, and an action log
+   3. ~~Confirmation before deleting, and an action log~~ (done)
    4. Web interface, without a framework
 2. **Streaming replies**, so text appears as it is generated.
 3. **Reminders**: notify when a task is due.
