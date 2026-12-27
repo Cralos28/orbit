@@ -11,7 +11,7 @@ import web
 from orbit import config, db
 
 
-CARD = {"label": "Tarefa criada", "text": "Luz", "due_date": "2027-01-01"}
+CARD = {"label": "Tarefa criada", "text": "Luz", "due_date": "2027-01-01", "due_time": None}
 
 
 class Site:
@@ -88,7 +88,7 @@ def test_message_is_answered_and_saved(site):
     state = json.loads(site.request("GET", "/api/state")[1])
     assert [m["content"] for m in state["messages"]] == ["olá", "Criei."]
     assert state["memories"] == [{"id": 1, "content": "Gosta de chá"}]
-    assert state["tasks"] == [{"id": 1, "title": "Luz", "due_date": "2027-01-01"}]
+    assert state["tasks"] == [{"id": 1, "title": "Luz", "due_date": "2027-01-01", "due_time": None}]
 
 
 @pytest.mark.parametrize(
@@ -231,3 +231,23 @@ def test_only_dropped_connections_are_silent(site, capsys, error, shown):
     except type(error):
         site.server.handle_error(None, ("127.0.0.1", 1))
     assert bool(capsys.readouterr().err) is shown
+
+
+def test_alerts_can_be_dismissed_or_completed(site):
+    conn = db.connect(site.path)
+    for title in ("Luz", "Gás"):
+        db.create_task(conn, title, "2020-01-01", "08:00")
+    alerts = json.loads(site.request("GET", "/api/alerts")[1])["alerts"]
+    assert [task["title"] for task in alerts] == ["Luz", "Gás"]
+
+    status, left = site.post("/api/alerts", {"id": 1, "done": False})
+    assert status == 200 and [task["title"] for task in left["alerts"]] == ["Gás"]
+    assert site.post("/api/alerts", {"id": 2, "done": True}) == (200, {"alerts": []})
+    assert [task["title"] for task in db.open_tasks(conn)] == ["Luz"]
+    assert conn.execute("SELECT tool FROM actions").fetchall() == [("complete_task",)]
+    conn.close()
+
+
+@pytest.mark.parametrize("body", [{}, {"id": "1", "done": True}, {"id": 1, "done": "sim"}])
+def test_invalid_alert_answers(site, body):
+    assert site.post("/api/alerts", body)[0] == 400

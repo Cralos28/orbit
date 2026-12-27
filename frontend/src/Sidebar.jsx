@@ -1,4 +1,4 @@
-import { formatDate } from "./api.js";
+import { formatDue } from "./api.js";
 
 export default function Sidebar({ tasks, memories, model, onClose }) {
   return (
@@ -15,7 +15,7 @@ export default function Sidebar({ tasks, memories, model, onClose }) {
           {tasks.map((task) => (
             <li key={task.id}>
               {task.title}
-              <small>{task.due_date ? formatDate(task.due_date) : "sem prazo"}</small>
+              <small>{task.due_date ? formatDue(task) : "sem prazo"}</small>
             </li>
           ))}
         </ul>

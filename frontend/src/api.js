@@ -12,11 +12,12 @@ export async function request(path, body) {
   }
 }
 
-export function formatDate(isoDate) {
+export function formatDue({ due_date, due_time }) {
   // Noon avoids the date moving a day because of the time zone.
-  return new Date(`${isoDate}T12:00:00`).toLocaleDateString("pt-PT", {
+  const day = new Date(`${due_date}T12:00:00`).toLocaleDateString("pt-PT", {
     weekday: "long",
     day: "numeric",
     month: "long",
   });
+  return due_time ? `${day}, às ${due_time}` : day;
 }

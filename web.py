@@ -7,12 +7,13 @@ import secrets
 import sys
 import threading
 import traceback
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
 from ollama import Client, ResponseError
 
-from orbit import config, db
+from orbit import config, db, tools
 from orbit.agent import ask, explain_error
 
 HOST = "127.0.0.1"
@@ -48,6 +49,7 @@ class Session:
         self.health_client = health_client or client
         self.db_path = db_path
         self.confirm_seconds = confirm_seconds
+        db.connect(db_path).close()  # Update the database once, before requests arrive.
         self._busy = threading.Lock()
         self._pending_lock = threading.Lock()
         self._pending = None  # (id, queue for the user's yes/no, queue for the next event)
@@ -78,6 +80,28 @@ class Session:
             }
         finally:
             conn.close()
+
+    def alerts(self):
+        conn = db.connect(self.db_path)
+        try:
+            return self._alerts(conn)
+        finally:
+            conn.close()
+
+    def answer_alert(self, task_id, done):
+        """Complete the task or just dismiss its alert. Return the alerts left."""
+        conn = db.connect(self.db_path)
+        try:
+            if done:
+                tools.run(conn, "complete_task", {"task_id": task_id}, lambda question: False)
+            else:
+                db.dismiss_alert(conn, task_id)
+            return self._alerts(conn)
+        finally:
+            conn.close()
+
+    def _alerts(self, conn):
+        return {"alerts": db.due_alerts(conn, datetime.now(), config.REMINDER_TIME)}
 
     def health(self):
         """Tell whether Ollama is running and has the model."""
@@ -150,6 +174,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(403, {"error": "Pedido recusado."})
         if self.path == "/api/state":
             return self._send_json(200, self.server.session.state())
+        if self.path == "/api/alerts":
+            return self._send_json(200, self.server.session.alerts())
         if self.path == "/api/health":
             return self._send_json(200, self.server.session.health())
         if self.path not in FILES:
@@ -170,6 +196,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(text, str) or not 0 < len(text.strip()) <= MAX_TEXT:
                     return self._send_json(400, {"error": "Mensagem vazia ou longa demais."})
                 return self._send_json(200, session.send(text.strip()))
+            if self.path == "/api/alerts":
+                task_id, done = body.get("id"), body.get("done")
+                if type(task_id) is not int or type(done) is not bool:
+                    return self._send_json(400, {"error": "Pedido inválido."})
+                return self._send_json(200, session.answer_alert(task_id, done))
             if self.path == "/api/confirm":
                 event = session.confirm(body.get("id"), body.get("accepted"))
                 return self._send_json(200, event)

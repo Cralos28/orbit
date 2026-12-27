@@ -15,7 +15,9 @@ CREATE TABLE IF NOT EXISTS tasks (
     id INTEGER PRIMARY KEY,
     title TEXT NOT NULL,
     due_date TEXT,
-    completed_at TEXT
+    completed_at TEXT,
+    due_time TEXT,
+    alert_dismissed_at TEXT
 );
 CREATE TABLE IF NOT EXISTS memories (
     id INTEGER PRIMARY KEY,
@@ -34,13 +36,26 @@ CREATE TABLE IF NOT EXISTS actions (
 """
 
 
+TASK_FIELDS = ("id", "title", "due_date", "due_time")
+SELECT_TASKS = f"SELECT {', '.join(TASK_FIELDS)} FROM tasks "
+
+
 def connect(path):
     """Open the database, creating the folder and tables if needed."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
     conn.executescript(SCHEMA)
+    _add_missing_columns(conn)
     return conn
+
+
+def _add_missing_columns(conn):
+    """Update databases created before reminders existed."""
+    existing = {row[1] for row in conn.execute("PRAGMA table_info(tasks)")}
+    for column in ("due_time", "alert_dismissed_at"):
+        if column not in existing:
+            conn.execute(f"ALTER TABLE tasks ADD COLUMN {column} TEXT")
 
 
 def save_exchange(conn, question, answer):
@@ -63,21 +78,53 @@ def recent_messages(conn, limit):
     return [{"role": role, "content": content} for role, content in reversed(rows)]
 
 
-def create_task(conn, title, due_date=None):
-    """Create a task and return its id. `due_date` is an ISO date or None."""
+def _tasks(rows):
+    return [dict(zip(TASK_FIELDS, row)) for row in rows]
+
+
+def create_task(conn, title, due_date=None, due_time=None, alert=True):
+    """Create a task and return its id. The date is YYYY-MM-DD and the time HH:MM."""
     with conn:
-        return conn.execute(
-            "INSERT INTO tasks (title, due_date) VALUES (?, ?)", (title, due_date)
+        task_id = conn.execute(
+            "INSERT INTO tasks (title, due_date, due_time) VALUES (?, ?, ?)",
+            (title, due_date, due_time),
         ).lastrowid
+        if not alert:
+            _dismiss_alert(conn, task_id)
+    return task_id
+
+
+def due_alerts(conn, now, default_time):
+    """Return open tasks whose time has come and whose alert was not dismissed."""
+    return _tasks(
+        conn.execute(
+            SELECT_TASKS + "WHERE completed_at IS NULL AND alert_dismissed_at IS NULL "
+            "AND due_date || 'T' || COALESCE(due_time, ?) <= ? "
+            "ORDER BY due_date, COALESCE(due_time, ?), id",
+            (default_time, now.strftime("%Y-%m-%dT%H:%M"), default_time),
+        )
+    )
+
+
+def dismiss_alert(conn, task_id):
+    with conn:
+        _dismiss_alert(conn, task_id)
+
+
+def _dismiss_alert(conn, task_id):
+    conn.execute(
+        "UPDATE tasks SET alert_dismissed_at = CURRENT_TIMESTAMP WHERE id = ?", (task_id,)
+    )
 
 
 def open_tasks(conn):
     """Return unfinished tasks, those due first at the top and undated ones last."""
-    rows = conn.execute(
-        "SELECT id, title, due_date FROM tasks WHERE completed_at IS NULL "
-        "ORDER BY due_date IS NULL, due_date, id"
+    return _tasks(
+        conn.execute(
+            SELECT_TASKS + "WHERE completed_at IS NULL "
+            "ORDER BY due_date IS NULL, due_date, due_time, id"
+        )
     )
-    return [{"id": i, "title": title, "due_date": due} for i, title, due in rows]
 
 
 def complete_task(conn, task_id):
@@ -107,19 +154,18 @@ def list_memories(conn):
 
 def completed_tasks(conn, limit=5):
     """Return the tasks completed last, most recent first."""
-    rows = conn.execute(
-        "SELECT id, title, due_date FROM tasks WHERE completed_at IS NOT NULL "
-        "ORDER BY completed_at DESC, id DESC LIMIT ?",
-        (limit,),
+    return _tasks(
+        conn.execute(
+            SELECT_TASKS + "WHERE completed_at IS NOT NULL "
+            "ORDER BY completed_at DESC, id DESC LIMIT ?",
+            (limit,),
+        )
     )
-    return [{"id": i, "title": title, "due_date": due} for i, title, due in rows]
 
 
 def get_task(conn, task_id):
-    row = conn.execute(
-        "SELECT id, title, due_date FROM tasks WHERE id = ?", (task_id,)
-    ).fetchone()
-    return dict(zip(("id", "title", "due_date"), row)) if row else None
+    tasks = _tasks(conn.execute(SELECT_TASKS + "WHERE id = ?", (task_id,)))
+    return tasks[0] if tasks else None
 
 
 def reopen_task(conn, task_id):

@@ -1,13 +1,14 @@
 """Actions the model can ask for. The code validates and runs them."""
 
 import json
-from datetime import date
+from datetime import datetime, timedelta
 
-from orbit import db
+from orbit import config, db
 
 # Not a real tool: the model picks it when there is nothing left to do.
 REPLY = "reply"
 NO_TASKS = "There are no open tasks."
+MAX_MINUTES = 7 * 24 * 60
 # Start of the result of a deletion. In Portuguese because the user sees it as it is.
 DELETED = "Apagado: "
 DECLINED = "The user answered no to the confirmation. Nothing was deleted."
@@ -23,21 +24,56 @@ def _required_text(value, name):
     return value.strip()
 
 
-def create_task(conn, title, due_date=None):
+def _now():
+    return datetime.now()
+
+
+def _parse(value, pattern, message):
+    try:
+        return datetime.strptime(value, pattern)
+    except (TypeError, ValueError):
+        raise ToolError(message) from None
+
+
+def create_task(conn, title, due_date=None, due_time=None, in_minutes=None):
     title = _required_text(title, "title")
+    now = _now().replace(second=0, microsecond=0)
+    if in_minutes is not None:
+        if type(in_minutes) is not int or not 0 < in_minutes <= MAX_MINUTES:
+            raise ToolError(f"in_minutes must be between 1 and {MAX_MINUTES}.")
+        due = now + timedelta(minutes=in_minutes)
+        due_date, due_time = f"{due:%Y-%m-%d}", f"{due:%H:%M}"
+    if not due_date and not due_time:
+        task_id = db.create_task(conn, title)
+        return f"Task {task_id} created: {title}. No date, so there will be no alert."
+
+    clock = None
+    if due_time:
+        clock = _parse(due_time, "%H:%M", "due_time must be a valid time, as HH:MM.").time()
+        due_time = f"{clock:%H:%M}"
     if due_date:
-        try:
-            due = date.fromisoformat(due_date)
-        except (TypeError, ValueError):
-            raise ToolError("due_date must be a valid date, as YYYY-MM-DD.") from None
-        if due < date.today():
-            raise ToolError(f"due_date {due} is in the past.")
-        due_date = due.isoformat()
-    task_id = db.create_task(conn, title, due_date or None)
-    return (
-        f"Task {task_id} created: {title}. Due date: {due_date or 'none'}. "
-        "No time of day was saved and no alert will be sent."
-    )
+        message = "due_date must be a valid date, as YYYY-MM-DD."
+        day = _parse(due_date, "%Y-%m-%d", message).date()
+        if day < now.date():
+            raise ToolError(f"due_date {day} is in the past.")
+        if clock and datetime.combine(day, clock) < now:
+            raise ToolError(f"{due_time} today has already passed. It is {now:%H:%M}.")
+    else:
+        # Only a time: the next time it comes, today or tomorrow.
+        day = now.date()
+        if datetime.combine(day, clock) < now:
+            day += timedelta(days=1)
+    due_date = day.isoformat()
+
+    # Without a time, the alert comes at the usual hour, unless that is already gone.
+    alert = bool(due_time) or f"{due_date} {config.REMINDER_TIME}" > f"{now:%Y-%m-%d %H:%M}"
+    task_id = db.create_task(conn, title, due_date, due_time or None, alert)
+    if alert:
+        when = f"The Orbit page will alert the user on {due_date} at "
+        when += due_time or config.REMINDER_TIME
+    else:
+        when = f"There will be no alert, because it is past {config.REMINDER_TIME} today"
+    return f"Task {task_id} created: {title}. {when}."
 
 
 def list_tasks(conn):
@@ -48,9 +84,11 @@ def list_tasks(conn):
 
 
 def _format_tasks(tasks):
-    return "\n".join(
-        f"id {t['id']}: {t['title']}. Due date: {t['due_date'] or 'none'}." for t in tasks
-    )
+    lines = []
+    for task in tasks:
+        due = " ".join(filter(None, (task["due_date"], task["due_time"]))) or "none"
+        lines.append(f"id {task['id']}: {task['title']}. Due: {due}.")
+    return "\n".join(lines)
 
 
 def list_completed(conn):
@@ -141,11 +179,19 @@ TOOLS = {
         "parameters": {
             "title": {
                 "type": "string",
-                "description": "Short title in European Portuguese, without the date.",
+                "description": "Short title in European Portuguese, without date or time.",
             },
             "due_date": {
                 "type": ["string", "null"],
-                "description": "YYYY-MM-DD, or null if the user gave no date.",
+                "description": "YYYY-MM-DD, or null if the user gave no day.",
+            },
+            "due_time": {
+                "type": ["string", "null"],
+                "description": "HH:MM in 24 hours, or null if the user gave no time.",
+            },
+            "in_minutes": {
+                "type": ["integer", "null"],
+                "description": "Only for \"daqui a\" some minutes or hours, else null.",
             },
         },
         "required": ["title"],
@@ -303,7 +349,7 @@ def card(conn, name, arguments, result):
         return None
     if name == "save_memory":
         text = arguments["content"].strip()
-        return {"label": "Memória guardada", "text": text, "due_date": None}
+        return {"label": "Memória guardada", "text": text, "due_date": None, "due_time": None}
     if name == "create_task":
         task = max(db.open_tasks(conn), key=lambda item: item["id"])
         label = "Tarefa criada"
@@ -312,7 +358,12 @@ def card(conn, name, arguments, result):
         label = "Tarefa concluída" if name == "complete_task" else "Tarefa reaberta"
     else:
         return None
-    return {"label": label, "text": task["title"], "due_date": task["due_date"]}
+    return {
+        "label": label,
+        "text": task["title"],
+        "due_date": task["due_date"],
+        "due_time": task["due_time"],
+    }
 
 
 def succeeded(result):

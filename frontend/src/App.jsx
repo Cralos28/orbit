@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 
+import Alerts from "./Alerts.jsx";
 import { request } from "./api.js";
 import Chat from "./Chat.jsx";
 import Sidebar from "./Sidebar.jsx";
+import useAlerts from "./useAlerts.js";
 
 const HEALTH_INTERVAL = 30_000;
 
@@ -23,6 +25,8 @@ export default function App() {
   const [health, setHealth] = useState({ model: "", problem: null });
   const [theme, setTheme] = useState(savedTheme);
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 700);
+
+  const { alerts, check, answer, permission, allowNotifications } = useAlerts();
 
   const add = (...added) => setMessages((current) => [...current, ...added]);
 
@@ -87,6 +91,7 @@ export default function App() {
       : { role: "assistant", content: result.answer };
     add(...actions, reply);
     await loadState();
+    check();
     setStatus("idle");
     if (result.error) checkHealth();
   }
@@ -99,6 +104,11 @@ export default function App() {
   function answerConfirmation(accepted) {
     setConfirmation(null);
     exchange("/api/confirm", { id: confirmation.id, accepted });
+  }
+
+  async function answerAlert(id, done) {
+    await answer(id, done);
+    loadState();
   }
 
   return (
@@ -116,6 +126,9 @@ export default function App() {
           {!sidebarOpen && (
             <button onClick={() => setSidebarOpen(true)}>Tarefas e memórias</button>
           )}
+          {permission === "default" && (
+            <button onClick={allowNotifications}>Ativar notificações</button>
+          )}
           <button
             className="theme-button"
             onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
@@ -128,6 +141,7 @@ export default function App() {
             {health.problem}
           </p>
         )}
+        <Alerts alerts={alerts} onAnswer={answerAlert} />
         <Chat
           messages={messages}
           status={status}

@@ -35,8 +35,10 @@ def describe_day(day):
     return f"{weekday}, {day.day} de {MONTHS[day.month - 1]} de {day.year}"
 
 
-def build_system_prompt(today, memories, tasks, completed):
+def build_system_prompt(now, memories, tasks, completed):
     """Build the prompt, listing the next days so the model does no date maths."""
+    today = now.date()
+    tomorrow = (today + timedelta(days=1)).isoformat()
     next_days = "\n".join(
         f"- {describe_day(day)} = {day.isoformat()}"
         for day in (today + timedelta(days=n) for n in range(1, 8))
@@ -69,7 +71,9 @@ Tools:
 
 Rules for tools:
 - When the user mentions something they have to do, or asks for a reminder, create a task.
-  Include the due date if they gave one, otherwise use null. Never invent one.
+  Include the due date and time if they gave them, otherwise use null. Never invent them.
+  For a time without a day, use null for due_date: the program picks the right day.
+  For "daqui a" some minutes or hours, use only in_minutes: the program adds them.
 - When the user says something is done, compare it with the open tasks above. Use
   complete_task only if one of them is that same thing. If none is, choose {tools.REPLY}:
   never complete a different task, and do not save it as a memory.
@@ -82,11 +86,14 @@ Rules for tools:
 - Save a memory only for lasting facts about the user, or when asked to. Never save small
   talk, passing remarks or tasks.
 - If a tool returns an error, fix the arguments or explain the problem.
-- You cannot send alerts yet.
+- The Orbit page alerts the user by itself when a task is due. You do not send alerts.
 
 When asked for the next step, answer in JSON. Examples:
-- "Preciso de comprar pão" -> {{"tool": "create_task", "arguments": {{"title": "Comprar pão", "due_date": null}}}}
-- "Amanhã tenho de lavar o carro" -> {{"tool": "create_task", "arguments": {{"title": "Lavar o carro", "due_date": "{(today + timedelta(days=1)).isoformat()}"}}}}
+- "Preciso de comprar pão" -> {{"tool": "create_task", "arguments": {{"title": "Comprar pão", "due_date": null, "due_time": null, "in_minutes": null}}}}
+- "Amanhã tenho de lavar o carro" -> {{"tool": "create_task", "arguments": {{"title": "Lavar o carro", "due_date": "{tomorrow}", "due_time": null, "in_minutes": null}}}}
+- "Avisa-me amanhã às cinco da tarde para ir ao ginásio" -> {{"tool": "create_task", "arguments": {{"title": "Ir ao ginásio", "due_date": "{tomorrow}", "due_time": "17:00", "in_minutes": null}}}}
+- "Lembra-me às 6 da manhã de regar a horta" -> {{"tool": "create_task", "arguments": {{"title": "Regar a horta", "due_date": null, "due_time": "06:00", "in_minutes": null}}}}
+- "Daqui a hora e meia tenho de ir buscar o Rui" -> {{"tool": "create_task", "arguments": {{"title": "Ir buscar o Rui", "due_date": null, "due_time": null, "in_minutes": 90}}}}
 - "Fica a saber que sou vegetariano" -> {{"tool": "save_memory", "arguments": {{"content": "É vegetariano"}}}}
 - "O carro está lavado", with the open task "id 47: Lavar o carro" -> {{"tool": "complete_task", "arguments": {{"task_id": 47}}}}
 - "O carro está lavado", with no open task about the car -> {{"tool": "{tools.REPLY}", "arguments": {{}}}}
@@ -94,7 +101,9 @@ When asked for the next step, answer in JSON. Examples:
 - "Esquece o carro, já não é preciso", with no task about the car -> {{"tool": "{tools.REPLY}", "arguments": {{}}}}
 - "Esquece que sou vegetariano", with "id 52: É vegetariano" -> {{"tool": "delete_memories", "arguments": {{"memory_ids": [52]}}}}
 - "Esquece que sou vegetariano", with no saved fact about that -> {{"tool": "{tools.REPLY}", "arguments": {{}}}}
-- "Que dia cansativo" -> {{"tool": "{tools.REPLY}", "arguments": {{}}}}"""
+- "Que dia cansativo" -> {{"tool": "{tools.REPLY}", "arguments": {{}}}}
+
+It is now {now:%H:%M}."""
 
 
 def build_reply_prompt(results):
@@ -106,7 +115,6 @@ def build_reply_prompt(results):
 Tool results in this turn:
 {done}
 Never say you created, saved, completed or deleted anything that is not listed above.
-If the last message asked for an alert, a reminder or a time of day, tell the user clearly
-that you will not alert them ("não te vou avisar"). Otherwise do not mention alerts.
-If the user answered no to a confirmation, just say that nothing was deleted.
+Mention an alert only if a result above does. Say when it comes, or that there will be none,
+exactly as the result says. The alert appears on the Orbit page, which has to be open.
 If something they asked for was not done, say so. Do not say you noted the request."""

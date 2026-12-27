@@ -1,8 +1,8 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 
-from orbit import db, tools
+from orbit import config, db, tools
 
 TOMORROW = (date.today() + timedelta(days=1)).isoformat()
 YESTERDAY = (date.today() - timedelta(days=1)).isoformat()
@@ -18,10 +18,10 @@ def run(conn, name, arguments):
 
 def test_create_list_and_complete_task(conn):
     run(conn, "create_task", {"title": "Ligar ao dentista"})
-    run(conn, "create_task", {"title": " Pagar a luz ", "due_date": TOMORROW})
+    run(conn, "create_task", {"title": " Pagar a luz ", "due_date": TOMORROW, "due_time": None})
     assert db.open_tasks(conn) == [
-        {"id": 2, "title": "Pagar a luz", "due_date": TOMORROW},
-        {"id": 1, "title": "Ligar ao dentista", "due_date": None},
+        {"id": 2, "title": "Pagar a luz", "due_date": TOMORROW, "due_time": None},
+        {"id": 1, "title": "Ligar ao dentista", "due_date": None, "due_time": None},
     ]
     assert "Pagar a luz" in run(conn, "complete_task", {"task_id": 2})
     assert [t["id"] for t in db.open_tasks(conn)] == [1]
@@ -33,7 +33,7 @@ def test_create_list_and_complete_task(conn):
     [
         ("create_task", {"title": "  "}),
         ("create_task", {"title": "x", "due_date": "sexta"}),
-        ("create_task", {"title": "x", "due_date": "2027-02-30"}),
+        ("create_task", {"title": "x", "due_date": "2027-02-30", "due_time": None}),
         ("create_task", {"title": "x", "due_date": YESTERDAY}),
         ("create_task", {}),
         ("create_task", {"title": "x", "colour": "red"}),
@@ -148,7 +148,12 @@ def test_model_must_choose_every_parameter_or_reply(conn):
     db.save_memory(conn, "Gosta de chá")
     options = schema_options(conn)
     assert set(options) == {*tools.TOOLS, tools.REPLY}
-    assert options["create_task"]["required"] == ["title", "due_date"]
+    assert options["create_task"]["required"] == [
+        "title",
+        "due_date",
+        "due_time",
+        "in_minutes",
+    ]
 
 
 def test_only_existing_ids_can_be_chosen(conn):
@@ -164,3 +169,53 @@ def test_only_existing_ids_can_be_chosen(conn):
         "items": {"enum": [2, 1]},
         "minItems": 1,
     }
+
+
+@pytest.fixture
+def at_18h(monkeypatch):
+    monkeypatch.setattr(tools, "_now", lambda: datetime(2026, 12, 27, 18, 5, 30))
+
+
+@pytest.mark.parametrize(
+    "due_date, due_time, alert",
+    [
+        ("2026-12-27", "18:05", "2026-12-27 at 18:05"),
+        ("2026-12-28", "9:00", "2026-12-28 at 09:00"),
+        ("2026-12-28", None, f"2026-12-28 at {config.REMINDER_TIME}"),
+        ("2026-12-27", None, "no alert"),
+        (None, None, "no alert"),
+        (None, "19:00", "2026-12-27 at 19:00"),
+        (None, "07:00", "2026-12-28 at 07:00"),
+    ],
+)
+def test_result_states_the_alert(conn, at_18h, due_date, due_time, alert):
+    arguments = {"title": "Luz", "due_date": due_date, "due_time": due_time}
+    assert alert in run(conn, "create_task", arguments)
+
+
+@pytest.mark.parametrize(
+    "due_date, due_time",
+    [("2026-12-27", "18:04"), ("2026-12-28", "25:00"), ("2026-12-28", "nove")],
+)
+def test_bad_times_are_refused(conn, at_18h, due_date, due_time):
+    arguments = {"title": "Luz", "due_date": due_date, "due_time": due_time}
+    assert run(conn, "create_task", arguments).startswith("Error")
+    assert db.open_tasks(conn) == []
+
+
+def test_task_for_today_after_the_usual_hour_does_not_alert(conn, at_18h):
+    run(conn, "create_task", {"title": "Luz", "due_date": "2026-12-27"})
+    assert db.due_alerts(conn, datetime(2026, 12, 29), "09:00") == []
+
+
+@pytest.mark.parametrize(
+    "minutes, alert", [(45, "2026-12-27 at 18:50"), (360, "2026-12-28 at 00:05")]
+)
+def test_minutes_from_now_are_added_by_the_code(conn, at_18h, minutes, alert):
+    assert alert in run(conn, "create_task", {"title": "Luz", "in_minutes": minutes})
+
+
+@pytest.mark.parametrize("minutes", [0, -5, True, "45", tools.MAX_MINUTES + 1])
+def test_bad_minutes_are_refused(conn, minutes):
+    result = run(conn, "create_task", {"title": "Luz", "in_minutes": minutes})
+    assert result.startswith("Error")

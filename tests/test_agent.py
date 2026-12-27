@@ -82,9 +82,9 @@ def test_invalid_step_gives_up(conn, text):
 
 def test_a_no_ends_the_request_and_keeps_the_task(conn):
     db.create_task(conn, "Luz")
-    client = FakeClient(step("delete_tasks", task_ids=[1]), "Não apaguei nada.")
-    assert agent.ask(client, conn, "apaga a luz, já confirmei", no) == "Não apaguei nada."
-    assert len(client.requests) == 2
+    client = FakeClient(step("delete_tasks", task_ids=[1]))
+    assert agent.ask(client, conn, "apaga a luz, já confirmei", no) == agent.NOTHING_DELETED
+    assert len(client.requests) == 1
     assert len(db.open_tasks(conn)) == 1
 
 
@@ -138,9 +138,9 @@ def test_cards_describe_only_what_was_done(conn):
     cards = []
     agent.ask(client, conn, "várias coisas", no, cards.append)
     assert cards == [
-        {"label": "Tarefa criada", "text": "Luz", "due_date": None},
-        {"label": "Tarefa concluída", "text": "Gás", "due_date": "2099-01-02"},
-        {"label": "Memória guardada", "text": "Gosta de chá", "due_date": None},
+        {"label": "Tarefa criada", "text": "Luz", "due_date": None, "due_time": None},
+        {"label": "Tarefa concluída", "text": "Gás", "due_date": "2099-01-02", "due_time": None},
+        {"label": "Memória guardada", "text": "Gosta de chá", "due_date": None, "due_time": None},
     ]
 
 

@@ -20,7 +20,11 @@ deleting, and a log of every action in the `actions` table.
 Also a local web interface in React, with confirmation buttons, action cards, light and dark mode
 and a warning when Ollama is off.
 
-Not built yet: streaming, reminders. Orbit does not alert the user about anything.
+Tasks can have a time. The web page shows an alert, and a browser notification if allowed, when a task
+is due (at `REMINDER_TIME` if it has only a date). Alerts missed while Orbit was off appear later.
+Nothing is shown while the page is closed.
+
+Not built yet: streaming.
 
 ## Commands (PowerShell)
 
@@ -73,7 +77,7 @@ Not built yet: streaming, reminders. Orbit does not alert the user about anythin
    3. ~~Confirmation before deleting, and an action log~~ (done)
    4. ~~Web interface~~ (done)
 2. **Streaming replies**, so text appears as it is generated.
-3. **Reminders**: notify when a task is due.
+3. ~~**Reminders**: notify when a task is due.~~ (done, while the web page is open)
 4. **Home Assistant**: read states and control devices through the REST API. Only devices on an allowlist; token in `.env`.
 5. **Login and profiles**: Carlos controls everything, his brother only his own room. Permissions
    are checked in code, not in the prompt.

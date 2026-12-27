@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { formatDate } from "./api.js";
+import { formatDue } from "./api.js";
 import Confirmation from "./Confirmation.jsx";
 
 // React shows these strings as text, so HTML written by the model is never run.
@@ -10,7 +10,7 @@ function Message({ message }) {
     return (
       <div className="card">
         <strong>✓ {label}</strong> {text}
-        {due_date && <small>{formatDate(due_date)}</small>}
+        {due_date && <small>{formatDue(message.action)}</small>}
       </div>
     );
   }
