@@ -8,6 +8,8 @@ from orbit import db
 # Not a real tool: the model picks it when there is nothing left to do.
 REPLY = "reply"
 NO_TASKS = "There are no open tasks."
+# Start of the result of a deletion. In Portuguese because the user sees it as it is.
+DELETED = "Apagado: "
 DECLINED = "The user answered no to the confirmation. Nothing was deleted."
 
 
@@ -109,13 +111,13 @@ def _memories_to_delete(conn, memory_ids):
 def delete_tasks(conn, task_ids):
     titles = _tasks_to_delete(conn, task_ids)
     db.delete_tasks(conn, task_ids)
-    return f"Deleted tasks: {'; '.join(titles)}."
+    return f"{DELETED}{'; '.join(titles)}."
 
 
 def delete_memories(conn, memory_ids):
     contents = _memories_to_delete(conn, memory_ids)
     db.delete_memories(conn, memory_ids)
-    return f"Deleted memories: {'; '.join(contents)}."
+    return f"{DELETED}{'; '.join(contents)}."
 
 
 def _confirm_delete_tasks(conn, task_ids):
@@ -285,8 +287,15 @@ def run(conn, name, arguments, confirm):
     `confirm` shows a question to the user and returns True only if they accept.
     """
     result = _run(conn, name, arguments, confirm)
-    db.log_action(conn, name, json.dumps(arguments, ensure_ascii=False), result)
+    logged = result
+    if name == "delete_memories" and result.startswith(DELETED):
+        logged = f"{DELETED}[apagado]"  # Do not keep what the user asked to forget.
+    db.log_action(conn, name, json.dumps(arguments, ensure_ascii=False), logged)
     return result
+
+
+def succeeded(result):
+    return result != DECLINED and not result.startswith("Error")
 
 
 def _run(conn, name, arguments, confirm):

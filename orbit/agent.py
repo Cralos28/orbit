@@ -34,12 +34,16 @@ def ask(client, conn, text, confirm):
         *db.recent_messages(conn, config.HISTORY_LIMIT),
         {"role": "user", "content": text},
     ]
-    answer = _run_loop(client, conn, messages, confirm)
+    used = set()
+    answer = _run_loop(client, conn, messages, confirm, used)
     db.save_exchange(conn, text, answer)
+    if "delete_memories" in used:
+        # This exchange names the forgotten fact too, so the model must not see it again.
+        db.cut_history(conn)
     return answer
 
 
-def _run_loop(client, conn, messages, confirm):
+def _run_loop(client, conn, messages, confirm, used):
     """Let the model pick one tool at a time until it chooses to reply.
 
     With Ollama's normal tool calling, the local model often said "Criei a tarefa"
@@ -53,7 +57,7 @@ def _run_loop(client, conn, messages, confirm):
             choice = json.loads(step)
             name, arguments = choice["tool"], dict(choice["arguments"])
         except (ValueError, KeyError, TypeError):
-            return GAVE_UP
+            return _give_up(results)
         if name == tools.REPLY:
             return _reply(client, messages, results)
 
@@ -64,17 +68,23 @@ def _run_loop(client, conn, messages, confirm):
             already_called.add(key)
             result = tools.run(conn, name, arguments, confirm)
             results.append(result)
+            if tools.succeeded(result):
+                used.add(name)
         messages.append({"role": "assistant", "content": step})
         messages.append({"role": "tool", "tool_name": name, "content": result})
         if result == tools.DECLINED:
             # A "no" ends the request, so the model cannot insist.
             return _reply(client, messages, results)
-    return GAVE_UP
+    return _give_up(results)
 
 
 def _reply(client, messages, results):
+    """Write the answer. What was deleted is always stated by the code, not the model."""
+    deleted = [result for result in results if result.startswith(tools.DELETED)]
+    if deleted and len(deleted) == len(results):
+        return "\n".join(deleted)
     messages.append({"role": "system", "content": build_reply_prompt(results)})
-    return _chat(client, messages, REPLY_OPTIONS) or GAVE_UP
+    return "\n".join([*deleted, _chat(client, messages, REPLY_OPTIONS) or GAVE_UP])
 
 
 def _chat(client, messages, options, schema=None):
@@ -86,3 +96,8 @@ def _chat(client, messages, options, schema=None):
         think=False,
     )
     return response.message.content
+
+
+def _give_up(results):
+    deleted = [result for result in results if result.startswith(tools.DELETED)]
+    return "\n".join([*deleted, GAVE_UP])

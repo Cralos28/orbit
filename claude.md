@@ -35,7 +35,8 @@ Not built yet: web interface, reminders. Orbit does not alert the user about any
   A destructive one needs a `confirmation` function, which writes the question from the database
 - `orbit/config.py`: settings read from `.env`
 - `orbit/db.py`: SQLite, in `data/orbit.db`
-- `orbit/prompt.py`: system prompt
+- `orbit/prompt.py`: system prompt. The code, not the model, tells the user what was deleted. Deleting a
+  memory removes its text from the log and stops sending earlier messages to the model
 - `tests/`: tests, using a fake model
 
 ## Rules

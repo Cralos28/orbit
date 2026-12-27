@@ -14,6 +14,10 @@ def no(question):
     return False
 
 
+def yes(question):
+    return True
+
+
 class FakeClient:
     """Replies with the given texts in order, repeating the last one."""
 
@@ -86,6 +90,36 @@ def test_a_no_ends_the_request_and_keeps_the_task(conn):
 
 def test_a_yes_deletes_the_task(conn):
     db.create_task(conn, "Luz")
-    client = FakeClient(step("delete_tasks", task_ids=[1]), step("reply"), "Apagada.")
-    assert agent.ask(client, conn, "apaga a luz", lambda question: True) == "Apagada."
+    db.save_exchange(conn, "before", "earlier answer")
+    client = FakeClient(step("delete_tasks", task_ids=[1]), step("reply"), "Não encontrei.")
+    assert agent.ask(client, conn, "apaga a luz", yes) == "Apagado: Luz."
     assert db.open_tasks(conn) == []
+    assert len(db.recent_messages(conn, 10)) == 4
+
+
+def test_deletion_is_stated_even_with_other_actions_or_when_giving_up(conn):
+    db.create_task(conn, "Luz")
+    delete = step("delete_tasks", task_ids=[1])
+    client = FakeClient(
+        delete, step("create_task", title="Gás", due_date=None), step("reply"), "Criei."
+    )
+    assert agent.ask(client, conn, "troca", yes) == "Apagado: Luz.\nCriei."
+
+    db.create_task(conn, "Água")
+    client = FakeClient(step("delete_tasks", task_ids=[db.open_tasks(conn)[-1]["id"]]), "?")
+    assert agent.ask(client, conn, "apaga", yes) == f"Apagado: Água.\n{agent.GAVE_UP}"
+
+
+def test_forgetting_a_memory_hides_the_earlier_conversation(conn):
+    db.save_memory(conn, "É alérgico a amendoim")
+    db.save_exchange(conn, "Sou alérgico a amendoim", "Guardado.")
+    delete = step("delete_memories", memory_ids=[1])
+
+    agent.ask(FakeClient(delete, "Nada."), conn, "esquece isso", no)
+    assert len(db.recent_messages(conn, 10)) == 4
+
+    agent.ask(FakeClient(delete, step("reply")), conn, "esquece isso", yes)
+    assert db.recent_messages(conn, 10) == []
+
+    db.save_exchange(conn, "Olá", "Olá!")
+    assert [m["content"] for m in db.recent_messages(conn, 10)] == ["Olá", "Olá!"]

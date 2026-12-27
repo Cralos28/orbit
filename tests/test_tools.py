@@ -67,7 +67,7 @@ def test_delete_asks_with_the_real_titles_and_deletes_only_those(conn):
 
     result = tools.run(conn, "delete_tasks", {"task_ids": [1, 2, 1]}, confirm)
     assert questions == ["Apagar estas tarefas?\n  - Luz\n  - Dentista"]
-    assert result == "Deleted tasks: Luz; Dentista."
+    assert result == "Apagado: Luz; Dentista."
     assert [t["title"] for t in db.open_tasks(conn)] == ["Plantas"]
     assert db.completed_tasks(conn) == []
 
@@ -96,6 +96,18 @@ def test_delete_memory(conn):
     db.save_memory(conn, "Gosta de chá")
     tools.run(conn, "delete_memories", {"memory_ids": [1]}, lambda q: True)
     assert db.list_memories(conn) == []
+
+
+def test_deleted_memory_leaves_no_trace_in_the_log(conn):
+    content = 'Diz "olá" à Rita'
+    run(conn, "save_memory", {"content": content})
+    run(conn, "save_memory", {"content": "Gosta de chá"})
+    run(conn, "list_memories", {})
+    result = tools.run(conn, "delete_memories", {"memory_ids": [1]}, lambda q: True)
+    assert result == f"Apagado: {content}."
+    log = str(conn.execute("SELECT arguments, result FROM actions").fetchall())
+    assert "Rita" not in log
+    assert "Gosta de chá" in log
 
 
 def test_every_delete_tool_asks_first():

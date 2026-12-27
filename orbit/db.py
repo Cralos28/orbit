@@ -1,5 +1,6 @@
 """SQLite storage."""
 
+import json
 import sqlite3
 from pathlib import Path
 
@@ -19,6 +20,9 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE TABLE IF NOT EXISTS memories (
     id INTEGER PRIMARY KEY,
     content TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS history_cutoffs (
+    message_id INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS actions (
     id INTEGER PRIMARY KEY,
@@ -49,9 +53,12 @@ def save_exchange(conn, question, answer):
 
 
 def recent_messages(conn, limit):
-    """Return the last `limit` messages, oldest first."""
+    """Return the last `limit` messages after the last cutoff, oldest first."""
     rows = conn.execute(
-        "SELECT role, content FROM messages ORDER BY id DESC LIMIT ?", (limit,)
+        "SELECT role, content FROM messages WHERE id > "
+        "(SELECT COALESCE(MAX(message_id), 0) FROM history_cutoffs) "
+        "ORDER BY id DESC LIMIT ?",
+        (limit,),
     ).fetchall()
     return [{"role": role, "content": content} for role, content in reversed(rows)]
 
@@ -119,10 +126,33 @@ def delete_tasks(conn, ids):
         conn.executemany("DELETE FROM tasks WHERE id = ?", [(i,) for i in ids])
 
 
-def delete_memories(conn, ids):
-    """Delete all the given memories, or none if something fails."""
+def cut_history(conn):
+    """Stop sending the messages saved so far to the model. They stay in the database."""
     with conn:
-        conn.executemany("DELETE FROM memories WHERE id = ?", [(i,) for i in ids])
+        _cut_history(conn)
+
+
+def _cut_history(conn):
+    conn.execute(
+        "INSERT INTO history_cutoffs SELECT COALESCE(MAX(id), 0) FROM messages"
+    )
+
+
+def delete_memories(conn, ids):
+    """Delete the given memories, remove their text from the log and cut the history."""
+    with conn:
+        for memory in list_memories(conn):
+            if memory["id"] not in ids:
+                continue
+            conn.execute("DELETE FROM memories WHERE id = ?", (memory["id"],))
+            # The log holds the text as it is in results, and JSON-escaped in arguments.
+            escaped = json.dumps(memory["content"], ensure_ascii=False)[1:-1]
+            conn.execute(
+                "UPDATE actions SET arguments = replace(arguments, ?, '[apagado]'), "
+                "result = replace(result, ?, '[apagado]')",
+                (escaped, memory["content"]),
+            )
+        _cut_history(conn)
 
 
 def log_action(conn, tool, arguments, result):
