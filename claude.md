@@ -35,6 +35,7 @@ Answers appear as they are written, and can be stopped. Actions already done are
 - Web: `python web.py` (http://localhost:8000)
 - Terminal: `python main.py`
 - Tests: `python -m pytest`
+- Evaluate models with the real Ollama: `python -m evals.run qwen3.5:9b qwen3.5:4b` (minutes per model)
 
 ## Structure
 
@@ -56,6 +57,8 @@ Answers appear as they are written, and can be stopped. Actions already done are
 - `orbit/prompt.py`: system prompt. The code, not the model, tells the user what was deleted. Deleting a
   memory removes its text from the log and stops sending earlier messages to the model
 - `tests/`: tests, using a fake model
+- `evals/`: 40 sentences with the right outcome, run on the real model at a fixed date. Run it before and
+  after changing the prompt, the tools or the model. Never copy its sentences into the prompt
 
 ## Rules
 
@@ -74,16 +77,24 @@ Answers appear as they are written, and can be stopped. Actions already done are
 
 ## Next steps
 
-1. **Rebuild the base**, validating each part with the real Ollama:
-   1. ~~Settings, saved history and dates in the prompt~~ (done)
-   2. ~~Tasks and memories, as tools the model can call~~ (done)
-   3. ~~Confirmation before deleting, and an action log~~ (done)
-   4. ~~Web interface~~ (done)
-2. ~~**Streaming replies**, so text appears as it is generated.~~ (done)
-3. ~~**Reminders**: notify when a task is due.~~ (done, while the web page is open)
-4. **Home Assistant**: read states and control devices through the REST API. Only devices on an allowlist; token in `.env`.
-5. **Login and profiles**: Carlos controls everything, his brother only his own room. Permissions
+v1.0.0 is released: chat, tasks, reminders, memories, confirmations, web page and streaming.
+
+**v2, a smarter Orbit** (branch `v2`):
+
+1. ~~**Evaluation**: measure each change and compare models.~~ (done)
+   On the RTX 3050 laptop, 2026-12-27: `qwen3.5:9b` 37/40 (median 11.1 s), `qwen3.5:4b` 33/40 (5.1 s),
+   `qwen3.5:2b` 23/40 (1.9 s).
+2. **Memory search**: find old conversations and only the memories that matter, with SQLite FTS5.
+3. **More tools**: calculator, weather and web search. The last two send data outside, so they stay off
+   until enabled in `.env`.
+4. **Think before answering**: split hard requests into steps, keep simple ones fast.
+5. **Morning summary**: today's tasks, late ones and the weather, without being asked.
+
+**v3**:
+
+1. **Home Assistant**: read states and control devices through the REST API. Only devices on an allowlist; token in `.env`.
+2. **Login and profiles**: Carlos controls everything, his brother only his own room. Permissions
    are checked in code, not in the prompt.
-6. **Move to the Raspberry Pi**: Docker, automatic start, database backups and a plan for when
+3. **Move to the Raspberry Pi**: Docker, automatic start, database backups and a plan for when
    the PC is off.
-7. **Voice** in European Portuguese, activated by "Hey Orbit".
+4. **Voice** in European Portuguese, activated by "Hey Orbit".

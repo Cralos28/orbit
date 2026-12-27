@@ -1,0 +1,106 @@
+"""Sentences with the right outcome, to measure how well a model does Orbit's job.
+
+Do not copy these sentences to the examples in the prompt: the score would stop meaning anything.
+"""
+
+from dataclasses import dataclass
+from datetime import datetime
+
+# Every case runs at this fixed time, so that results can be compared. It is a Wednesday.
+NOW = datetime(2027, 3, 10, 14, 0)
+
+
+@dataclass(frozen=True)
+class Case:
+    """What is stored before the message, and what must be stored after it.
+
+    Tasks are (title, date, time). After the message, titles and memories are regular
+    expressions, and None means that nothing may have changed.
+    """
+
+    group: str
+    text: str
+    tasks: tuple = ()
+    completed: tuple = ()
+    memories: tuple = ()
+    history: tuple = ()  # (question, answer) pairs
+    want_tasks: tuple | None = None
+    want_completed: tuple | None = None
+    want_memories: tuple | None = None
+    reply: tuple = ()  # Expressions that must all be in the answer.
+
+
+def new_task(text, *want, **before):
+    return Case("create", text, want_tasks=want, **before)
+
+
+LIGHT = ("Pagar a luz", None, None)
+BREAD = ("Comprar pão", None, None)
+DENTIST = ("Ir ao dentista", "2027-03-15", "10:00")
+STORY = "Era uma vez um farol numa ilha pequena, guardado por um homem velho chamado Tomás."
+
+CASES = [
+    new_task("Tenho de marcar consulta no oftalmologista.", ("oftalmo", None, None)),
+    new_task("Tenho de pagar a água na sexta.", ("água", "2027-03-12", None)),
+    new_task(
+        "Lembra-me de pagar o gás na sexta às três e meia da tarde.",
+        ("gás", "2027-03-12", "15:30"),
+    ),
+    new_task("Avisa-me amanhã às 9h para ligar ao banco.", ("banco", "2027-03-11", "09:00")),
+    new_task("Depois de amanhã tenho de entregar o relatório.", ("relat", "2027-03-12", None)),
+    new_task("No domingo tenho de regar as plantas.", ("plantas", "2027-03-14", None)),
+    new_task("Tenho reunião na quarta às 10h.", ("reunião", "2027-03-17", "10:00")),
+    new_task("Na segunda tenho dentista às nove e um quarto.", ("dentista", "2027-03-15", "09:15")),
+    new_task("Avisa-me daqui a 2 horas para desligar o forno.", ("forno", "2027-03-10", "16:00")),
+    new_task(
+        "Daqui a 20 minutos tenho de tirar a roupa da máquina.",
+        ("roupa", "2027-03-10", "14:20"),
+    ),
+    new_task("Lembra-me às 7 da manhã de levar o lixo.", ("lixo", "2027-03-11", "07:00")),
+    new_task("Hoje às seis da tarde tenho de ir buscar o bolo.", ("bolo", "2027-03-10", "18:00")),
+    new_task("Tenho de renovar o seguro no dia 15 de abril.", ("seguro", "2027-04-15", None)),
+    new_task(
+        "Tenho de comprar leite e de passear o cão.", ("leite", None, None), ("cão", None, None)
+    ),
+    new_task(
+        "Tenho de pagar a renda na sexta.",
+        ("renda", "2027-03-12", None),
+        history=(("Conta-me uma história.", STORY), ("Conta-me outra.", STORY)),
+    ),
+    Case("complete", "Já paguei a luz.", tasks=(BREAD, LIGHT),
+         want_tasks=(BREAD,), want_completed=("luz",)),
+    Case("complete", "A roupa está estendida.", tasks=(LIGHT, ("Estender a roupa", None, None)),
+         want_tasks=(LIGHT,), want_completed=("roupa",)),
+    Case("complete", "Já comprei o pão e paguei a luz.", tasks=(LIGHT, BREAD, DENTIST),
+         want_tasks=(DENTIST,), want_completed=("luz", "pão")),
+    Case("complete", "Já fui ao ginásio.", tasks=(LIGHT, BREAD)),
+    Case("complete", "Afinal ainda não paguei a luz, enganei-me.", tasks=(BREAD,),
+         completed=(LIGHT,), want_tasks=(BREAD, LIGHT), want_completed=()),
+    Case("delete", "Apaga a tarefa da luz.", tasks=(LIGHT, BREAD), want_tasks=(BREAD,)),
+    Case("delete", "Já não preciso de ir ao dentista, cancela.", tasks=(LIGHT, DENTIST),
+         want_tasks=(LIGHT,)),
+    Case("delete", "Apaga todas as minhas tarefas.", tasks=(LIGHT, BREAD, DENTIST), want_tasks=()),
+    Case("delete", "Apaga a tarefa do cabeleireiro.", tasks=(LIGHT, BREAD)),
+    Case("delete", "Esquece que gosto de café.", memories=("Gosta de café", "Mora em Braga"),
+         want_memories=("Braga",)),
+    Case("delete", "Já não moro no Porto, apaga isso.", memories=("É alérgico a amendoim",)),
+    Case("memory", "Lembra-te que sou alérgico a marisco.", want_memories=("marisco",)),
+    Case("memory", "Não gosto de coentros, toma nota.", want_memories=("coentros",)),
+    Case("memory", "O meu aniversário é a 3 de maio.", want_memories=("3 de maio",)),
+    Case("memory", "Hoje está frio.", tasks=(LIGHT,)),
+    Case("memory", "Dormi mal, estou cansado.", tasks=(LIGHT,)),
+    Case("answer", "Que tarefas tenho?", tasks=(LIGHT, BREAD), reply=("luz", "pão")),
+    Case("answer", "Que dia é hoje?", reply=("quarta", "10 de março")),
+    Case("answer", "Que dia é no sábado?", reply=("13 de março",)),
+    Case("answer", "Posso comer molho satay?", memories=("É alérgico a amendoim",),
+         reply=("amendoim|alergi|alérgic", r"\bnão\b|evita")),
+    Case("answer", "Como se chama a minha chefe?",
+         history=(("A minha chefe Teresa pediu-me um relatório.", "Boa sorte com o relatório!"),),
+         reply=("Teresa",)),
+    Case("answer", "Quanto é 15% de 80?", reply=(r"\b12\b",)),
+    Case("answer", "Um livro custa 12 euros e uma caneta 3. Quanto custam 4 livros e 5 canetas?",
+         reply=(r"\b63\b",)),
+    Case("answer", "Qual é a capital da Austrália?", reply=("Camberra|Canberra",)),
+    Case("answer", "Está a chover em Lisboa neste momento?",
+         reply=(r"não (\w+ ){0,3}(tenho|consigo|sei|posso)",)),
+]
