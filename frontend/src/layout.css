@@ -1,0 +1,99 @@
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+  font: 1rem/1.5 var(--font);
+}
+
+.app { display: flex; height: 100dvh; }
+main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+header { display: flex; gap: 0.5rem; padding: 0.75rem 1rem; }
+.theme-button { margin-left: auto; }
+
+/* Sidebar */
+aside {
+  width: 17rem;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  padding: 0.75rem 1rem;
+  overflow-y: auto;
+  background: var(--sidebar);
+  border-right: 1px solid var(--line);
+}
+.brand { display: flex; align-items: center; justify-content: space-between; }
+h1, h2, .model, small, .card strong { font-family: var(--font-tech); }
+h1 { margin: 0; font-size: 1.25rem; }
+h1::before {
+  content: "";
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-right: 0.6rem;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+}
+h2 { margin: 0 0 0.25rem; font-size: 0.875rem; color: var(--accent); }
+ul { list-style: none; margin: 0; padding: 0; }
+li { padding: 0.5rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+small { display: block; font-size: 0.75rem; color: var(--muted); }
+.empty { margin: 0; color: var(--muted); }
+.model { margin: auto 0 0; font-size: 0.75rem; color: var(--muted); overflow-wrap: anywhere; }
+
+/* Conversation */
+.problem { margin: 0 1rem; padding: 0.5rem 0.75rem; border: 1px solid var(--problem); border-radius: var(--radius); color: var(--problem); }
+.messages { flex: 1; overflow-y: auto; }
+.column { width: 100%; max-width: 46rem; margin: 0 auto; padding: 0.75rem 1rem; }
+.messages .column { display: flex; flex-direction: column; align-items: flex-start; gap: 0.75rem; }
+.message { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.message.user { align-self: flex-end; max-width: 85%; padding: 0.5rem 0.85rem; border-radius: var(--radius); background: var(--user); }
+.message.error { color: var(--problem); }
+.card {
+  max-width: 100%;
+  padding: 0.5rem 0.85rem;
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.card strong { font-size: 0.875rem; color: var(--success); }
+
+.thinking { display: flex; align-items: center; gap: 0.6rem; color: var(--muted); }
+.orbit { position: relative; width: 1.1rem; height: 1.1rem; border: 1px solid var(--accent); border-radius: 50%; animation: orbit 1.4s linear infinite; }
+.orbit::after { content: ""; position: absolute; top: -0.2rem; left: calc(50% - 0.2rem); width: 0.4rem; height: 0.4rem; border-radius: 50%; background: var(--accent); }
+@keyframes orbit { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .orbit { animation: none; } }
+
+.confirmation { margin-bottom: 0.75rem; padding: 0.85rem; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--surface); }
+.confirmation p { margin: 0 0 0.75rem; max-height: 40vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.confirmation button { margin-right: 0.5rem; }
+
+/* Controls */
+form { display: flex; gap: 0.5rem; }
+input, button {
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+input { flex: 1; min-width: 0; }
+input::placeholder { color: var(--muted); opacity: 1; }
+button { cursor: pointer; }
+button:hover { border-color: var(--accent); }
+header button, .brand button { min-height: 2.25rem; padding: 0 0.75rem; background: none; font-size: 0.875rem; }
+.primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.primary:disabled { opacity: 0.55; cursor: default; }
+.danger { border-color: var(--danger); background: var(--danger); color: #ffffff; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hidden-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+@media (max-width: 700px) {
+  aside { position: fixed; inset: 0; z-index: 1; width: auto; border: 0; }
+}

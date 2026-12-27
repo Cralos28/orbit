@@ -115,6 +115,13 @@ def completed_tasks(conn, limit=5):
     return [{"id": i, "title": title, "due_date": due} for i, title, due in rows]
 
 
+def get_task(conn, task_id):
+    row = conn.execute(
+        "SELECT id, title, due_date FROM tasks WHERE id = ?", (task_id,)
+    ).fetchone()
+    return dict(zip(("id", "title", "due_date"), row)) if row else None
+
+
 def reopen_task(conn, task_id):
     with conn:
         conn.execute("UPDATE tasks SET completed_at = NULL WHERE id = ?", (task_id,))

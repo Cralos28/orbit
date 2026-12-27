@@ -4,10 +4,12 @@ import json
 import os
 import queue
 import secrets
+import sys
 import threading
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import httpx
 from ollama import Client, ResponseError
 
 from orbit import config, db
@@ -17,6 +19,8 @@ HOST = "127.0.0.1"
 CONFIRM_SECONDS = 60
 MAX_BODY = 20_000
 MAX_TEXT = 4_000
+HEALTH_SECONDS = 3
+# Built from `frontend/` with `npm run build`.
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -36,10 +40,12 @@ class Session:
     """Handles one message at a time, in a thread that can pause for a confirmation.
 
     `send` and `confirm` return the next thing to show: an answer, an error or a question.
+    Answers and errors come with the cards of the actions done.
     """
 
-    def __init__(self, client, db_path, confirm_seconds=CONFIRM_SECONDS):
+    def __init__(self, client, db_path, confirm_seconds=CONFIRM_SECONDS, health_client=None):
         self.client = client
+        self.health_client = health_client or client
         self.db_path = db_path
         self.confirm_seconds = confirm_seconds
         self._busy = threading.Lock()
@@ -68,9 +74,22 @@ class Session:
             return {
                 "messages": db.recent_messages(conn, config.HISTORY_LIMIT),
                 "tasks": db.open_tasks(conn),
+                "memories": db.list_memories(conn),
             }
         finally:
             conn.close()
+
+    def health(self):
+        """Tell whether Ollama is running and has the model."""
+        try:
+            installed = {model.model for model in self.health_client.list().models}
+        except (ConnectionError, ResponseError, httpx.HTTPError):
+            return {"model": config.MODEL, "problem": "O Ollama está desligado."}
+        # Ollama lists a model without a tag as ":latest".
+        if not installed & {config.MODEL, f"{config.MODEL}:latest"}:
+            problem = f"O modelo {config.MODEL} não está instalado no Ollama."
+            return {"model": config.MODEL, "problem": problem}
+        return {"model": config.MODEL, "problem": None}
 
     def _work(self, text, events):
         try:
@@ -80,18 +99,26 @@ class Session:
         events.put(event)
 
     def _answer(self, text, events):
+        actions = []
         try:
             conn = db.connect(self.db_path)
             try:
-                answer = ask(self.client, conn, text, lambda q: self._ask_user(q, events))
+                answer = ask(
+                    self.client,
+                    conn,
+                    text,
+                    lambda question: self._ask_user(question, events),
+                    actions.append,
+                )
             finally:
                 conn.close()
-            return {"answer": answer}
+            return {"answer": answer, "actions": actions}
         except (ConnectionError, ResponseError) as error:
-            return {"error": explain_error(error)}
+            return {"error": explain_error(error), "actions": actions}
         except Exception:
             traceback.print_exc()
-            return {"error": "Ocorreu um erro inesperado. Vê os detalhes no terminal."}
+            text = "Ocorreu um erro inesperado. Vê os detalhes no terminal."
+            return {"error": text, "actions": actions}
 
     def _ask_user(self, question, events):
         """Show the question and wait. No answer in time means no."""
@@ -123,6 +150,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(403, {"error": "Pedido recusado."})
         if self.path == "/api/state":
             return self._send_json(200, self.server.session.state())
+        if self.path == "/api/health":
+            return self._send_json(200, self.server.session.health())
         if self.path not in FILES:
             return self._send_json(404, {"error": "Não encontrado."})
         name, content_type = FILES[self.path]
@@ -214,9 +243,18 @@ class Server(ThreadingHTTPServer):
         super().__init__((HOST, port), Handler)
         self.session = session
 
+    def handle_error(self, request, client_address):
+        # Closing the browser drops its connections. That is not an error.
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
+
 
 def main():
-    session = Session(Client(host=config.OLLAMA_HOST), config.DB_PATH)
+    session = Session(
+        Client(host=config.OLLAMA_HOST),
+        config.DB_PATH,
+        health_client=Client(host=config.OLLAMA_HOST, timeout=HEALTH_SECONDS),
+    )
     try:
         server = Server(config.WEB_PORT, session)
     except OSError as error:

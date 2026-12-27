@@ -1,0 +1,37 @@
+/* Nebulosa theme. Change the colours here. */
+:root {
+  --font: "Segoe UI", system-ui, sans-serif;
+  --font-tech: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --radius: 4px;
+  --danger: #b3261e;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #0b0812;
+  --sidebar: #110c1c;
+  --surface: #181126;
+  --text: #eeeaf6;
+  --muted: #a096b5;
+  --line: #2e2442;
+  --accent: #a875ff;
+  --on-accent: #13082a;
+  --user: #331d5c;
+  --success: #5fe0a5;
+  --problem: #ff9a90;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --background: #f8f6fc;
+  --sidebar: #efeaf8;
+  --surface: #ffffff;
+  --text: #170f28;
+  --muted: #61557a;
+  --line: #d8cfe8;
+  --accent: #6d32d1;
+  --on-accent: #ffffff;
+  --user: #e4d8fa;
+  --success: #176b3a;
+  --problem: #b3261e;
+}

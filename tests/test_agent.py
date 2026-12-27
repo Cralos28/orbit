@@ -123,3 +123,31 @@ def test_forgetting_a_memory_hides_the_earlier_conversation(conn):
 
     db.save_exchange(conn, "Olá", "Olá!")
     assert [m["content"] for m in db.recent_messages(conn, 10)] == ["Olá", "Olá!"]
+
+
+def test_cards_describe_only_what_was_done(conn):
+    db.create_task(conn, "Gás", "2099-01-02")
+    client = FakeClient(
+        step("create_task", title=" Luz ", due_date="ontem"),
+        step("create_task", title=" Luz ", due_date=None),
+        step("complete_task", task_id=1),
+        step("save_memory", content="Gosta de chá"),
+        step("reply"),
+        "Feito.",
+    )
+    cards = []
+    agent.ask(client, conn, "várias coisas", no, cards.append)
+    assert cards == [
+        {"label": "Tarefa criada", "text": "Luz", "due_date": None},
+        {"label": "Tarefa concluída", "text": "Gás", "due_date": "2099-01-02"},
+        {"label": "Memória guardada", "text": "Gosta de chá", "due_date": None},
+    ]
+
+
+def test_no_card_for_a_deletion_or_a_refusal(conn):
+    db.create_task(conn, "Luz")
+    delete = step("delete_tasks", task_ids=[1])
+    cards = []
+    agent.ask(FakeClient(delete, "Nada."), conn, "apaga", no, cards.append)
+    agent.ask(FakeClient(delete, step("reply")), conn, "apaga", yes, cards.append)
+    assert cards == []

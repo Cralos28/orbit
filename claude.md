@@ -17,7 +17,8 @@ Done: terminal chat, history saved in SQLite, today's date and the next 7 days i
 tasks (create, list, complete, reopen, delete), memories (save, list, delete), confirmation before
 deleting, and a log of every action in the `actions` table.
 
-Also a local web interface with confirmation buttons.
+Also a local web interface in React, with confirmation buttons, action cards, light and dark mode
+and a warning when Ollama is off.
 
 Not built yet: streaming, reminders. Orbit does not alert the user about anything.
 
@@ -25,6 +26,8 @@ Not built yet: streaming, reminders. Orbit does not alert the user about anythin
 
 - Activate the environment: `.venv\Scripts\activate`
 - Install dependencies: `pip install -r requirements-dev.txt`
+- Build the page, after changing `frontend/`: `npm --prefix frontend install` (first time), then
+  `npm --prefix frontend run build`
 - Web: `python web.py` (http://localhost:8000)
 - Terminal: `python main.py`
 - Tests: `python -m pytest`
@@ -32,7 +35,10 @@ Not built yet: streaming, reminders. Orbit does not alert the user about anythin
 ## Structure
 
 - `web.py`: local web server, using only the standard library. It answers only its own page
-- `static/`: the web page, without a framework
+- `frontend/`: the web page, in React with Vite and plain JavaScript. Theme colours are in
+  `frontend/src/theme.css`. Node is only needed to build it
+- `static/`: the built page, served by `web.py`. Never edit it by hand; commit it with `frontend/`,
+  so the Raspberry Pi does not need Node
 - `main.py`: terminal interface
 - `orbit/agent.py`: loop between the model and the tools. Each step the model must pick a tool or
   `reply` in JSON; with Ollama's normal tool calling it claimed actions it had not done
@@ -53,7 +59,7 @@ Not built yet: streaming, reminders. Orbit does not alert the user about anythin
 - Addresses, models and tokens only in `.env`, which never goes to Git. Keep `.env.example` updated.
 - Destructive or sensitive actions must ask the user for confirmation in code. The model never
   decides alone.
-- Model text is displayed with `textContent`, never with `innerHTML`.
+- Model text is displayed as text, never as HTML: no `innerHTML` or `dangerouslySetInnerHTML`.
 - The web server stays on `127.0.0.1` until there is a login.
 - Every new feature comes with tests, and all of them must pass before a commit.
 - One step at a time. Before writing code, explain the plan in a few lines and wait for approval.
@@ -65,7 +71,7 @@ Not built yet: streaming, reminders. Orbit does not alert the user about anythin
    1. ~~Settings, saved history and dates in the prompt~~ (done)
    2. ~~Tasks and memories, as tools the model can call~~ (done)
    3. ~~Confirmation before deleting, and an action log~~ (done)
-   4. ~~Web interface, without a framework~~ (done)
+   4. ~~Web interface~~ (done)
 2. **Streaming replies**, so text appears as it is generated.
 3. **Reminders**: notify when a task is due.
 4. **Home Assistant**: read states and control devices through the REST API. Only devices on an allowlist; token in `.env`.

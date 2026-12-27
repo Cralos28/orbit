@@ -1,36 +1,14 @@
 <!DOCTYPE html>
-<html lang="pt-PT">
+<html lang="pt-PT" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Orbit</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/style.css">
-  <script src="/app.js" defer></script>
+  <script type="module" crossorigin src="/app.js"></script>
+  <link rel="stylesheet" crossorigin href="/style.css">
 </head>
 <body>
-  <main>
-    <h1>Orbit</h1>
-    <div id="messages" role="log" aria-label="Conversa" tabindex="0"></div>
-
-    <section id="confirm" role="alertdialog" aria-labelledby="question" hidden>
-      <p id="question"></p>
-      <div class="buttons">
-        <button type="button" id="cancel">Cancelar</button>
-        <button type="button" id="accept" class="danger">Apagar</button>
-      </div>
-    </section>
-
-    <form id="form">
-      <label for="text" class="hidden-label">Mensagem</label>
-      <input id="text" maxlength="4000" autocomplete="off" placeholder="Escreve ao Orbit">
-      <button id="send">Enviar</button>
-    </form>
-  </main>
-
-  <aside>
-    <h2>Tarefas</h2>
-    <ul id="tasks"></ul>
-  </aside>
+  <div id="root"></div>
 </body>
 </html>

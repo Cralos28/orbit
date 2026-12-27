@@ -294,6 +294,27 @@ def run(conn, name, arguments, confirm):
     return result
 
 
+def card(conn, name, arguments, result):
+    """Describe a finished action for the user, from the database and not from the model.
+
+    Return None when there is nothing to show. Deletions are stated in the answer itself.
+    """
+    if not succeeded(result):
+        return None
+    if name == "save_memory":
+        text = arguments["content"].strip()
+        return {"label": "Memória guardada", "text": text, "due_date": None}
+    if name == "create_task":
+        task = max(db.open_tasks(conn), key=lambda item: item["id"])
+        label = "Tarefa criada"
+    elif name in ("complete_task", "reopen_task"):
+        task = db.get_task(conn, int(arguments["task_id"]))
+        label = "Tarefa concluída" if name == "complete_task" else "Tarefa reaberta"
+    else:
+        return None
+    return {"label": label, "text": task["title"], "due_date": task["due_date"]}
+
+
 def succeeded(result):
     return result != DECLINED and not result.startswith("Error")
 

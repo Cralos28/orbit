@@ -2,11 +2,16 @@ import http.client
 import json
 import threading
 import time
+from types import SimpleNamespace
 
+import httpx
 import pytest
 
 import web
-from orbit import db
+from orbit import config, db
+
+
+CARD = {"label": "Tarefa criada", "text": "Luz", "due_date": "2027-01-01"}
 
 
 class Site:
@@ -50,7 +55,7 @@ def site(tmp_path, monkeypatch):
     running.server.server_close()
 
 
-def delete_after_confirmation(client, conn, text, confirm):
+def delete_after_confirmation(client, conn, text, confirm, on_action):
     return "Apagado" if confirm("Apagar?\n  - Luz") else "Nada apagado"
 
 
@@ -68,15 +73,21 @@ def test_serves_the_page_and_nothing_else(site):
 
 
 def test_message_is_answered_and_saved(site):
-    def answer(client, conn, text, confirm):
+    def answer(client, conn, text, confirm, on_action):
         db.create_task(conn, "Luz", "2027-01-01")
+        db.save_memory(conn, "Gosta de chá")
+        on_action(CARD)
         db.save_exchange(conn, text, "Criei.")
         return "Criei."
 
     site.script(answer)
-    assert site.post("/api/messages", {"text": " olá "}) == (200, {"answer": "Criei."})
+    assert site.post("/api/messages", {"text": " olá "}) == (
+        200,
+        {"answer": "Criei.", "actions": [CARD]},
+    )
     state = json.loads(site.request("GET", "/api/state")[1])
     assert [m["content"] for m in state["messages"]] == ["olá", "Criei."]
+    assert state["memories"] == [{"id": 1, "content": "Gosta de chá"}]
     assert state["tasks"] == [{"id": 1, "title": "Luz", "due_date": "2027-01-01"}]
 
 
@@ -89,7 +100,7 @@ def test_confirmation(site, accepted, expected):
     _, event = site.post("/api/messages", {"text": "apaga"})
     assert event["confirm"]["question"] == "Apagar?\n  - Luz"
     reply = {"id": event["confirm"]["id"], "accepted": accepted}
-    assert site.post("/api/confirm", reply) == (200, {"answer": expected})
+    assert site.post("/api/confirm", reply) == (200, {"answer": expected, "actions": []})
     assert site.post("/api/confirm", reply)[0] == 409
 
 
@@ -99,13 +110,16 @@ def test_wrong_confirmation_id_is_refused(site):
     _, event = site.post("/api/messages", {"text": "apaga"})
     assert site.post("/api/confirm", {"id": "x", "accepted": True})[0] == 409
     real = {"id": event["confirm"]["id"], "accepted": False}
-    assert site.post("/api/confirm", real) == (200, {"answer": "Nada apagado"})
+    assert site.post("/api/confirm", real) == (
+        200,
+        {"answer": "Nada apagado", "actions": []},
+    )
 
 
 def test_no_answer_in_time_means_no(site):
     answers = []
 
-    def record(client, conn, text, confirm):
+    def record(client, conn, text, confirm, on_action):
         answers.append(confirm("Apagar?"))
         return "fim"
 
@@ -172,3 +186,48 @@ def test_errors_are_explained_and_do_not_block_the_next_message(site, error, tex
         status, event = site.post("/api/messages", {"text": "olá"})
         assert status == 200
         assert text in event["error"] and "segredo" not in event["error"]
+
+
+class HealthClient:
+    def __init__(self, *models, error=None):
+        self.models = models
+        self.error = error
+
+    def list(self):
+        if self.error:
+            raise self.error
+        return SimpleNamespace(models=[SimpleNamespace(model=name) for name in self.models])
+
+
+@pytest.mark.parametrize(
+    "client, problem",
+    [
+        (HealthClient(config.MODEL), None),
+        (HealthClient(f"{config.MODEL}:latest"), None),
+        (HealthClient("other"), "não está instalado"),
+        (HealthClient(error=ConnectionError()), "desligado"),
+        (HealthClient(error=httpx.ReadTimeout("slow")), "desligado"),
+    ],
+)
+def test_health(site, client, problem):
+    site.session.health_client = client
+    health = json.loads(site.request("GET", "/api/health")[1])
+    assert health["model"] == config.MODEL
+    assert health["problem"] is None if problem is None else problem in health["problem"]
+
+
+def test_page_never_inserts_html():
+    sources = list((config.ROOT / "frontend" / "src").glob("**/*.jsx"))
+    assert sources
+    for source in sources:
+        text = source.read_text(encoding="utf-8")
+        assert "innerHTML" not in text and "dangerouslySetInnerHTML" not in text
+
+
+@pytest.mark.parametrize("error, shown", [(ConnectionResetError(), False), (ValueError(), True)])
+def test_only_dropped_connections_are_silent(site, capsys, error, shown):
+    try:
+        raise error
+    except type(error):
+        site.server.handle_error(None, ("127.0.0.1", 1))
+    assert bool(capsys.readouterr().err) is shown

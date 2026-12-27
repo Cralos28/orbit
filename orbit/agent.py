@@ -23,10 +23,11 @@ def explain_error(error):
     return f"Erro do Ollama: {error.error}"
 
 
-def ask(client, conn, text, confirm):
+def ask(client, conn, text, confirm, on_action=lambda card: None):
     """Answer the user, running the tools the model asks for, and save the exchange.
 
     `confirm` asks the user a yes/no question before anything is deleted.
+    `on_action` receives a card for each action done, see `tools.card`.
     """
     messages = [
         {
@@ -42,7 +43,7 @@ def ask(client, conn, text, confirm):
         {"role": "user", "content": text},
     ]
     used = set()
-    answer = _run_loop(client, conn, messages, confirm, used)
+    answer = _run_loop(client, conn, messages, confirm, used, on_action)
     db.save_exchange(conn, text, answer)
     if "delete_memories" in used:
         # This exchange names the forgotten fact too, so the model must not see it again.
@@ -50,7 +51,7 @@ def ask(client, conn, text, confirm):
     return answer
 
 
-def _run_loop(client, conn, messages, confirm, used):
+def _run_loop(client, conn, messages, confirm, used, on_action):
     """Let the model pick one tool at a time until it chooses to reply.
 
     With Ollama's normal tool calling, the local model often said "Criei a tarefa"
@@ -77,6 +78,9 @@ def _run_loop(client, conn, messages, confirm, used):
             results.append(result)
             if tools.succeeded(result):
                 used.add(name)
+            card = tools.card(conn, name, arguments, result)
+            if card:
+                on_action(card)
         messages.append({"role": "assistant", "content": step})
         messages.append({"role": "tool", "tool_name": name, "content": result})
         if result == tools.DECLINED:
