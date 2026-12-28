@@ -191,7 +191,7 @@ function Task({ task, today, done, onDone }) {
 }
 
 // React shows the texts as text, never as HTML.
-function Article({ item: { id, area, site, title, summary, url, published, interesting }, onRate }) {
+function Article({ item: { id, area, site, title, summary, url, published, interesting, reason }, onRate }) {
   return (
     <div className="item">
       <div>
@@ -204,6 +204,7 @@ function Article({ item: { id, area, site, title, summary, url, published, inter
             {summary || title}
           </a>
         </p>
+        {reason && <small>Porque te interessaste por “{reason}”</small>}
       </div>
       {CHOICES.map(([value, name]) => (
         <button

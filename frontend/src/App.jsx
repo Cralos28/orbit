@@ -20,6 +20,7 @@ const EMPTY = {
   tasks: [],
   completed: [],
   memories: [],
+  topics: [],
   actions: [],
   network: { points: [], links: [] },
   capabilities: [],
@@ -155,6 +156,12 @@ export default function App() {
   async function rate(id, interesting) {
     const result = await request("/api/news", { id, interesting });
     if (!result.error) setBrief(result);
+    loadState(); // Show what was learned from it.
+  }
+
+  async function forget(topic) {
+    const state = await request("/api/topics/forget", { topic });
+    if (!state.error) setSaved(state);
   }
 
   // Send a request and show what comes back, until an answer, an error or a confirmation.
@@ -281,7 +288,13 @@ export default function App() {
                 onConfirm={answerConfirmation}
               />
             </main>
-            <Done actions={saved.actions} memories={saved.memories} now={now} />
+            <Done
+              actions={saved.actions}
+              memories={saved.memories}
+              topics={saved.topics}
+              now={now}
+              onForget={forget}
+            />
           </div>
         )}
       </div>

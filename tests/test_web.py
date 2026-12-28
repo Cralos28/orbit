@@ -337,6 +337,25 @@ def test_news_are_read_and_rated(site, monkeypatch):
     assert {"kind": "news", "id": 1, "label": "Title"} in state["network"]["points"]
 
 
+def test_learned_topics_are_shown_and_forgotten(site):
+    conn = db.connect(site.path)
+    article = {
+        "site": "Site",
+        "title": "Java",
+        "url": "https://site.pt/1",
+        "published": datetime(2026, 12, 28, 12, tzinfo=timezone.utc),
+    }
+    db.save_news(conn, "Salesforce", article, "Resumo", web.day_of(datetime.now()))
+    db.rate_news(conn, 1, True)
+    conn.close()
+    java = {"topic": "java", "name": "Java", "liked": True}
+    assert json.loads(site.request("GET", "/api/state")[1])["topics"] == [java]
+    for wrong in ("", None, 3):
+        assert site.post("/api/topics/forget", {"topic": wrong})[0] == 400
+    status, state = site.post("/api/topics/forget", {"topic": "java"})
+    assert (status, state["topics"]) == (200, [])
+
+
 def test_other_sites_cannot_start_the_news(site, monkeypatch):
     monkeypatch.setattr(site.session.brief, "start", lambda: pytest.fail("started"))
     assert site.request("POST", "/api/brief", {}, Origin="https://evil.pt")[0].status == 403

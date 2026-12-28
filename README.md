@@ -46,6 +46,8 @@ which provides the data under CC BY 4.0.
 
 For the news, set `NEWS_ENABLED=true`. Orbit then asks a few sites for their latest articles, once a day.
 The sites are in `orbit/news.py`.
+Mark each one as interesting or not, and Orbit chooses the next ones by your taste. The page shows what it learned,
+and you can make it forget any topic.
 
 Web search uses [SearXNG](https://docs.searxng.org) in Docker, on your computer. See
 [infra/README.md](infra/README.md). After that, `python infra/start.py` starts everything.

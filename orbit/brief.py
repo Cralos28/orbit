@@ -3,11 +3,11 @@
 import threading
 import time
 import traceback
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from ollama import ResponseError
 
-from orbit import config, db, news
+from orbit import config, db, news, taste
 from orbit.agent import explain_error
 
 START_HOUR = 6  # Before this it is still the day before.
@@ -89,6 +89,7 @@ class Brief:
             return False
         if not articles and not ready:
             self._notes[area] = f"{area}: sem novidades."
+        articles = taste.choose(articles, taste.learn(conn, date.fromisoformat(day)))
         for article in articles[: PER_AREA - ready]:
             db.save_news(conn, area, article, self._summarise(article), day)
         return True

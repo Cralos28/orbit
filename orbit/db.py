@@ -42,7 +42,12 @@ CREATE TABLE IF NOT EXISTS news (
     url TEXT NOT NULL UNIQUE,
     published TEXT NOT NULL,
     day TEXT NOT NULL,
-    interesting INTEGER
+    interesting INTEGER,
+    reason TEXT
+);
+CREATE TABLE IF NOT EXISTS forgotten_topics (
+    topic TEXT PRIMARY KEY,
+    news_id INTEGER NOT NULL
 );
 """
 
@@ -60,7 +65,7 @@ COMMIT;
 """
 
 TASK_FIELDS = ("id", "title", "due_date", "due_time")
-NEWS_FIELDS = ("id", "area", "site", "title", "summary", "url", "published", "interesting")
+NEWS_FIELDS = ("id", "area", "site", "title", "summary", "url", "published", "interesting", "reason")
 SELECT_TASKS = f"SELECT {', '.join(TASK_FIELDS)} FROM tasks "
 
 
@@ -77,11 +82,12 @@ def connect(path):
 
 
 def _add_missing_columns(conn):
-    """Update databases created before reminders existed."""
-    existing = {row[1] for row in conn.execute("PRAGMA table_info(tasks)")}
-    for column in ("due_time", "alert_dismissed_at"):
-        if column not in existing:
-            conn.execute(f"ALTER TABLE tasks ADD COLUMN {column} TEXT")
+    """Update databases created before these columns existed."""
+    for table, columns in {"tasks": ("due_time", "alert_dismissed_at"), "news": ("reason",)}.items():
+        existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        for column in columns:
+            if column not in existing:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
 
 
 def save_exchange(conn, question, answer):
@@ -289,8 +295,8 @@ def save_news(conn, area, article, summary, day):
     """Save an article shown on a day. An address already saved is ignored."""
     with conn:
         conn.execute(
-            "INSERT OR IGNORE INTO news (area, site, title, summary, url, published, day) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT OR IGNORE INTO news (area, site, title, summary, url, published, day, reason) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 area,
                 article["site"],
@@ -299,6 +305,7 @@ def save_news(conn, area, article, summary, day):
                 article["url"],
                 article["published"].astimezone().date().isoformat(),
                 day,
+                article.get("reason"),
             ),
         )
 
@@ -324,6 +331,30 @@ def rate_news(conn, news_id, interesting):
     """Save whether the user found an article interesting, or None to take it back."""
     with conn:
         conn.execute("UPDATE news SET interesting = ? WHERE id = ?", (interesting, news_id))
+
+
+def rated_news(conn):
+    """Return the articles the user marked as interesting or not, oldest first."""
+    fields = ("id", "area", "site", "title", "day", "interesting")
+    rows = conn.execute(
+        f"SELECT {', '.join(fields)} FROM news WHERE interesting IS NOT NULL ORDER BY id"
+    )
+    return [dict(zip(fields, row)) for row in rows]
+
+
+def forget_topic(conn, topic):
+    """Ignore the choices made so far about a topic. Those on later articles count again."""
+    with conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO forgotten_topics "
+            "SELECT ?, COALESCE(MAX(id), 0) FROM news WHERE interesting IS NOT NULL",
+            (topic,),
+        )
+
+
+def forgotten_topics(conn):
+    """Return each forgotten topic with the id of the last article to ignore."""
+    return dict(conn.execute("SELECT topic, news_id FROM forgotten_topics"))
 
 
 def log_action(conn, tool, arguments, result):

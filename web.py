@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import httpx
 from ollama import Client, ResponseError
 
-from orbit import config, db, network, summary, tools
+from orbit import config, db, network, summary, taste, tools
 from orbit.agent import Interface, ask, explain_error
 from orbit.brief import Brief, day_of
 
@@ -90,6 +90,7 @@ class Session:
                 "tasks": tasks,
                 "completed": db.completed_today(conn),
                 "memories": db.list_memories(conn),
+                "topics": taste.topics(conn, datetime.now().date()),
                 "actions": summary.recent_actions(conn),
                 "network": network.build(conn, day_of(datetime.now())),
                 "capabilities": sorted({tool["capability"] for tool in tools.available().values()}),
@@ -120,6 +121,13 @@ class Session:
         conn = db.connect(self.db_path)
         try:
             db.rate_news(conn, news_id, interesting)
+        finally:
+            conn.close()
+
+    def forget_topic(self, topic):
+        conn = db.connect(self.db_path)
+        try:
+            db.forget_topic(conn, topic)
         finally:
             conn.close()
 
@@ -253,6 +261,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send_json(400, {"error": "Pedido inválido."})
                 session.rate_news(news_id, interesting)
                 return self._send_json(200, session.brief.read())
+            if self.path == "/api/topics/forget":
+                topic = body.get("topic")
+                if not isinstance(topic, str) or not topic:
+                    return self._send_json(400, {"error": "Pedido inválido."})
+                session.forget_topic(topic)
+                return self._send_json(200, session.state())
             if self.path == "/api/confirm":
                 events = session.confirm(body.get("id"), body.get("accepted"))
                 return self._send_events(events)

@@ -67,6 +67,22 @@ def test_does_not_repeat_news_the_next_day(path):
     assert [item["title"] for item in prepare(path)[1]["news"]][:2] == [f"{AREAS[0]} 2", f"{AREAS[0]} 3"]
 
 
+def test_what_the_user_likes_comes_first(path, monkeypatch):
+    prepare(path)
+    conn = db.connect(path)
+    with conn:
+        conn.execute("UPDATE news SET day = date('now', '-2 days')")
+        conn.execute("UPDATE news SET title = 'Kotlin' WHERE id = 1")
+    db.rate_news(conn, 1, True)
+    conn.close()
+    found = news.find
+    newer = {**article(AREAS[0], 9), "title": "Kotlin 3"}
+    monkeypatch.setattr(news, "find", lambda *args: [*found(*args), newer])
+    first, second = prepare(path)[1]["news"][:2]
+    assert (first["title"], first["reason"]) == ("Kotlin 3", "Kotlin")
+    assert (second["title"], second["reason"]) == (f"{AREAS[0]} 2", None)
+
+
 def test_off_by_default(path, monkeypatch):
     monkeypatch.setattr(config, "NEWS_ENABLED", False)
     assert prepare(path)[1] == {"news": [], "working": False, "notes": []}

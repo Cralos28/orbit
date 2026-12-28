@@ -65,6 +65,12 @@ def test_old_database_is_updated_without_losing_tasks(tmp_path):
         "due_date TEXT, completed_at TEXT)"
     )
     old.execute("INSERT INTO tasks (title, due_date) VALUES ('Luz', '2027-01-01')")
+    old.execute(
+        "CREATE TABLE news (id INTEGER PRIMARY KEY, area TEXT NOT NULL, site TEXT NOT NULL, "
+        "title TEXT NOT NULL, summary TEXT NOT NULL, url TEXT NOT NULL UNIQUE, "
+        "published TEXT NOT NULL, day TEXT NOT NULL, interesting INTEGER)"
+    )
+    old.execute("INSERT INTO news VALUES (1, 'A', 'S', 'T', 'R', 'u', '2026-12-27', '2026-12-27', 1)")
     old.commit()
     old.close()
     for _ in range(2):
@@ -72,4 +78,6 @@ def test_old_database_is_updated_without_losing_tasks(tmp_path):
         assert db.open_tasks(conn) == [
             {"id": 1, "title": "Luz", "due_date": "2027-01-01", "due_time": None}
         ]
+        [article] = db.news_of(conn, "2026-12-27")
+        assert (article["title"], article["interesting"], article["reason"]) == ("T", True, None)
         conn.close()

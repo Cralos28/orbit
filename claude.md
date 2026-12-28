@@ -43,7 +43,11 @@ the words searched for and the sources. After a search the model can only reply:
 The first time the page opens each day, from 6:00, it shows the summary of the day: the tasks of today, the late
 ones and, only if `NEWS_ENABLED=true` in `.env`, two news for each area (AI, software development, Salesforce).
 They come from RSS feeds and the model summarises them one at a time, in the background; the user's requests go
-first. The user can mark each one as interesting or not. This is saved but not used yet.
+first. The user can mark each one as interesting or not.
+
+Orbit learns from those marks, by counting in code the words of the titles and the sites. In each area the first news
+is the one the user should like the most, with the reason, and the second is the newest, so that new subjects still
+appear. Old marks count less. The page lists every topic learned, and each one can be forgotten.
 
 The summary takes the whole page: a greeting (by name, if `USER_NAME` is in `.env`), then the network slides to
 the side and one part appears at a time. It moves on by itself, stops while the mouse is over the text, and can
@@ -87,6 +91,7 @@ already done. The model picks tasks and memories by name, because it mixed up th
 - `orbit/summary.py`: the greeting and the list of what Orbit did, written by the code
 - `orbit/news.py`: the sites of each area, reading their feeds and summarising one article
 - `orbit/brief.py`: prepares the news of the day in the background
+- `orbit/taste.py`: what the user likes, learned from the marked news, and the order of the articles
 - `orbit/calculator.py`: sums, without ever running Python code
 - `orbit/search.py`: web search, asking SearXNG
 - `infra/`: starting everything, Docker and the settings of the services. See `infra/README.md`
@@ -141,6 +146,10 @@ v1.0.0 is released: chat, tasks, reminders, memories, confirmations, web page an
    not and corrects mistakes; the code saves that, and uses it to choose and sort. Orbit may suggest a memory
    when it sees a habit, but saves it only if he agrees. The model itself does not change. Whatever was learned
    can be seen and deleted.
+   1. ~~Choose the news by his taste, and show and forget what was learned~~ (done). With 115 real articles and six
+      invented tastes, the first news was right 42 times in 72, and 21 without learning. With the real sites it helps
+      little in AI and Salesforce: each has one site, with about 10 articles.
+   2. Suggest memories
 8. **Email**, read only: sort new emails by type and importance, show the most relevant ones in the morning
    summary and suggest next steps, such as a task or a draft reply. Everything runs on the local model. Emails are
    written by strangers, like web pages: their text must never cause an action. Orbit never sends or deletes.

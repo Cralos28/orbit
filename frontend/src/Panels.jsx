@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import { formatDue } from "./api.js";
 
 const pad = (number) => String(number).padStart(2, "0");
@@ -39,7 +41,7 @@ export function Today({ tasks, completed, now }) {
   );
 }
 
-export function Done({ actions, memories, now }) {
+export function Done({ actions, memories, topics, now, onForget }) {
   return (
     <section>
       <h2>O que fiz por ti</h2>
@@ -62,6 +64,61 @@ export function Done({ actions, memories, now }) {
           <li key={memory.id}>{memory.content}</li>
         ))}
       </ul>
+      <Topics title="Temas que te interessam" topics={topics.filter((topic) => topic.liked)} onForget={onForget} />
+      <Topics
+        title="Temas que não te interessam"
+        topics={topics.filter((topic) => !topic.liked)}
+        onForget={onForget}
+      />
     </section>
+  );
+}
+
+const SHOWN = 5;
+
+function Topics({ title, topics, onForget }) {
+  const [asking, setAsking] = useState(null); // The topic waiting for a yes or a no.
+  if (!topics.length) return null;
+
+  function forget(topic) {
+    setAsking(null);
+    onForget(topic);
+  }
+
+  const list = (some) => (
+    <ul>
+      {some.map(({ topic, name }) => (
+        <li key={topic}>
+          <span>{asking === topic ? `Esquecer “${name}”?` : name}</span>
+          {asking === topic ? (
+            <>
+              <button type="button" autoFocus onClick={() => forget(topic)}>
+                Sim
+              </button>
+              <button type="button" onClick={() => setAsking(null)}>
+                Não
+              </button>
+            </>
+          ) : (
+            <button type="button" aria-label={`Esquecer ${name}`} onClick={() => setAsking(topic)}>
+              Esquecer
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+
+  return (
+    <div className="topics">
+      <h2>{title}</h2>
+      {list(topics.slice(0, SHOWN))}
+      {topics.length > SHOWN && (
+        <details>
+          <summary>Mais {topics.length - SHOWN}</summary>
+          {list(topics.slice(SHOWN))}
+        </details>
+      )}
+    </div>
   );
 }
