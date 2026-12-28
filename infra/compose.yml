@@ -1,0 +1,17 @@
+# Services Orbit uses. infra/start.py starts them.
+name: orbit
+
+services:
+  searxng:
+    image: docker.io/searxng/searxng:latest
+    container_name: orbit-searxng
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8888:8080"  # Only this computer can use it.
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?Set SEARXNG_SECRET in .env to any long random text}
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+    mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true

@@ -19,6 +19,11 @@ class Terminal(Interface):
             return False
         return answer.strip().lower() == "sim"
 
+    def show_action(self, card):
+        print(f"[{card['label']}] {card['text']}")
+        for link in card.get("links", []):
+            print(f"  {link['title']}: {link['url']}")
+
     def show_text(self, piece):
         print(piece, end="", flush=True)
 

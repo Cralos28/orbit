@@ -1,0 +1,7 @@
+# SearXNG, the search engine Orbit uses. The other settings keep their default values.
+use_default_settings: true
+
+search:
+  formats:
+    - html
+    - json  # Orbit reads this one. It is off by default.

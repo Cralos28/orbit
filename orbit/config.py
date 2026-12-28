@@ -21,5 +21,7 @@ CONTEXT_TOKENS = int(os.getenv("CONTEXT_TOKENS", "8192"))
 WEATHER_ENABLED = os.getenv("WEATHER_ENABLED", "false").strip().lower() == "true"
 # Place to use when the user names none. May be empty.
 HOME_PLACE = os.getenv("HOME_PLACE", "").strip()
+# Address of SearXNG, see infra/README.md. Without it there is no web search.
+SEARXNG_URL = os.getenv("SEARXNG_URL", "").strip().rstrip("/")
 # How many past messages are sent to the model with each request, if they fit.
 HISTORY_LIMIT = int(os.getenv("HISTORY_LIMIT", "20"))

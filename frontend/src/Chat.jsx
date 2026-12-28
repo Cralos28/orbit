@@ -6,11 +6,23 @@ import Confirmation from "./Confirmation.jsx";
 // React shows these strings as text, so HTML written by the model is never run.
 function Message({ message }) {
   if (message.role === "action") {
-    const { label, text, due_date } = message.action;
+    const { label, text, due_date, links = [] } = message.action;
     return (
       <div className="card">
         <strong>✓ {label}</strong> {text}
         {due_date && <small>{formatDue(message.action)}</small>}
+        {links.length > 0 && (
+          <ul>
+            {links.map(({ title, url, site }) => (
+              <li key={url}>
+                <a href={url} target="_blank" rel="noopener noreferrer">
+                  {title}
+                </a>{" "}
+                ({site})
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     );
   }

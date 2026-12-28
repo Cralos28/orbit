@@ -19,6 +19,12 @@ def build_system_prompt(now, memories, tasks, completed):
         if "get_weather" in tools.available()
         else ""
     )
+    web = (
+        '- "Procura quando estreia o novo filme do Batman" -> {"tool": "web_search", '
+        '"arguments": {"query": "novo filme Batman data de estreia"}}\n'
+        if tools.WEB_SEARCH in tools.available()
+        else ""
+    )
     return f"""You are Orbit, a personal assistant.
 Always reply in European Portuguese (pt-PT), briefly.
 Address the user informally as "tu", never as "você".
@@ -84,7 +90,7 @@ When asked for the next step, answer in JSON. Examples:
 - "Esquece que sou vegetariano", with "id 52: É vegetariano" -> {{"tool": "delete_memories", "arguments": {{"memory_ids": [52]}}}}
 - "Esquece que sou vegetariano", with no saved fact about that -> {{"tool": "{tools.REPLY}", "arguments": {{}}}}
 - "São 3 camisolas a 19,90, quanto dá?" -> {{"tool": "calculate", "arguments": {{"expression": "3*19.90"}}}}
-{weather}- "Que dia cansativo" -> {{"tool": "{tools.REPLY}", "arguments": {{}}}}
+{weather}{web}- "Que dia cansativo" -> {{"tool": "{tools.REPLY}", "arguments": {{}}}}
 
 Right now it is {describe_day(today)}, {now:%H:%M}."""
 

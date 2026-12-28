@@ -76,6 +76,8 @@ small { display: block; font-size: 0.75rem; color: var(--muted); }
   overflow-wrap: anywhere;
 }
 .card strong { font-size: 0.875rem; color: var(--success); }
+.card ul { margin-top: 0.35rem; font-size: 0.875rem; }
+.card a { color: var(--accent); }
 
 .thinking { display: flex; align-items: center; gap: 0.6rem; color: var(--muted); }
 .orbit { position: relative; width: 1.1rem; height: 1.1rem; border: 1px solid var(--accent); border-radius: 50%; animation: orbit 1.4s linear infinite; }

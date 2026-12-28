@@ -130,6 +130,9 @@ class Turn:
             if result == tools.DECLINED:
                 # A "no" ends the request, so the model cannot insist.
                 return self.say(NOTHING_DELETED)
+            if name == tools.WEB_SEARCH:
+                # The pages may hold orders for the model, so no other tool can follow.
+                return self._reply()
             self.messages.append({"role": "assistant", "content": step})
             # Without this reminder, the small model added actions nobody asked for.
             content = (

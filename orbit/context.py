@@ -8,6 +8,7 @@ from orbit import config, db
 CHARS_PER_TOKEN = 3
 # Kept free for the tool results, the answer and its instructions.
 RESERVED_TOKENS = 1500
+SEARCH_TOKENS = 1300  # Also kept free when web search is on.
 MAX_EXCERPTS = 3
 MAX_EXCERPT_CHARS = 250  # For each side of the exchange.
 # Words that say nothing about the subject.
@@ -36,7 +37,8 @@ def build_history(conn, text, system_prompt):
     The oldest messages are left out when they do not fit: Ollama would cut the text by itself,
     without telling. What is left out can still be found by the search.
     """
-    room = (config.CONTEXT_TOKENS - RESERVED_TOKENS) * CHARS_PER_TOKEN
+    reserved = RESERVED_TOKENS + (SEARCH_TOKENS if config.SEARXNG_URL else 0)
+    room = (config.CONTEXT_TOKENS - reserved) * CHARS_PER_TOKEN
     room -= len(system_prompt) + 2 * len(text) + MAX_EXCERPTS * 2 * MAX_EXCERPT_CHARS
     recent = db.recent_messages(conn, config.HISTORY_LIMIT)
     while recent and sum(len(message["content"]) for message in recent) > room:

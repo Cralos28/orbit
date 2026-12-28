@@ -27,3 +27,9 @@ def test_terminal_shows_each_alert_once(conn, capsys):
     main.show_alerts(conn, shown)
     main.show_alerts(conn, shown)
     assert capsys.readouterr().out.count("Lembrete: Luz") == 1
+
+
+def test_shows_the_sources_of_a_search(capsys):
+    links = [{"title": "Museu", "url": "https://museu.pt/", "site": "museu.pt"}]
+    main.Terminal().show_action({"label": "Pesquisa na web", "text": "museu", "links": links})
+    assert capsys.readouterr().out == "[Pesquisa na web] museu\n  Museu: https://museu.pt/\n"
