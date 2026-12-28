@@ -13,6 +13,12 @@ def build_system_prompt(now, memories, tasks, completed):
         f"- {describe_day(day)} = {day.isoformat()}"
         for day in (today + timedelta(days=n) for n in range(1, 8))
     )
+    weather = (
+        '- "Preciso de casaco amanhã em Coimbra?" -> {"tool": "get_weather", '
+        '"arguments": {"place": "Coimbra", "day": "amanhã"}}\n'
+        if "get_weather" in tools.available()
+        else ""
+    )
     return f"""You are Orbit, a personal assistant.
 Always reply in European Portuguese (pt-PT), briefly.
 Address the user informally as "tu", never as "você".
@@ -58,7 +64,7 @@ Rules for tools:
 - Save a memory only for lasting facts about the user, or when asked to. Never save small
   talk, passing remarks or tasks.
 - Answer general questions from what you know. Say so when you do not know, or when the answer
-  needs live information, which you do not have.
+  needs live information that no tool gives you.
 - If a tool returns an error, fix the arguments or explain the problem.
 - The Orbit page alerts the user by itself when a task is due. You do not send alerts.
 
@@ -77,7 +83,8 @@ When asked for the next step, answer in JSON. Examples:
 - "Esquece o carro, já não é preciso", with no task about the car -> {{"tool": "{tools.REPLY}", "arguments": {{}}}}
 - "Esquece que sou vegetariano", with "id 52: É vegetariano" -> {{"tool": "delete_memories", "arguments": {{"memory_ids": [52]}}}}
 - "Esquece que sou vegetariano", with no saved fact about that -> {{"tool": "{tools.REPLY}", "arguments": {{}}}}
-- "Que dia cansativo" -> {{"tool": "{tools.REPLY}", "arguments": {{}}}}
+- "São 3 camisolas a 19,90, quanto dá?" -> {{"tool": "calculate", "arguments": {{"expression": "3*19.90"}}}}
+{weather}- "Que dia cansativo" -> {{"tool": "{tools.REPLY}", "arguments": {{}}}}
 
 Right now it is {describe_day(today)}, {now:%H:%M}."""
 

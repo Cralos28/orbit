@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from orbit import config, db, tools
+from orbit import config, db, tools, weather
 
 TOMORROW = (date.today() + timedelta(days=1)).isoformat()
 YESTERDAY = (date.today() - timedelta(days=1)).isoformat()
@@ -147,7 +147,7 @@ def test_model_must_choose_every_parameter_or_reply(conn):
     db.complete_task(conn, 2)
     db.save_memory(conn, "Gosta de chá")
     options = schema_options(conn)
-    assert set(options) == {*tools.TOOLS, tools.REPLY}
+    assert set(options) == {*tools.available(), tools.REPLY}
     assert options["create_task"]["required"] == [
         "title",
         "due_date",
@@ -220,3 +220,32 @@ def test_minutes_from_now_are_added_by_the_code(conn, at_18h, minutes, alert):
 def test_bad_minutes_are_refused(conn, minutes):
     result = run(conn, "create_task", {"title": "Luz", "in_minutes": minutes})
     assert result.startswith("Error")
+
+
+def test_calculation_and_its_card(conn):
+    arguments = {"expression": "3*19.90"}
+    result = run(conn, "calculate", arguments)
+    assert result == "3*19.90 = 59,7"
+    assert tools.card(conn, "calculate", arguments, result)["text"] == result
+    assert run(conn, "calculate", {"expression": "1/0"}) == "Error: cannot divide by zero."
+
+
+def test_weather_is_off_until_enabled(conn, monkeypatch):
+    assert "get_weather" not in schema_options(conn)
+    assert "get_weather" not in tools.describe()
+    assert run(conn, "get_weather", {"place": "Braga"}).startswith("Error: there is no tool")
+    monkeypatch.setattr(config, "WEATHER_ENABLED", True)
+    assert "get_weather" in schema_options(conn)
+    assert "get_weather" in tools.describe()
+
+
+def test_weather_place_and_day(conn, monkeypatch):
+    monkeypatch.setattr(config, "WEATHER_ENABLED", True)
+    monkeypatch.setattr(
+        weather, "get_forecast", lambda place, day, today: f"{place} +{(day - today).days}"
+    )
+    assert run(conn, "get_weather", {"place": "Braga", "day": "amanhã"}) == "Braga +1"
+    assert run(conn, "get_weather", {"place": None}).startswith("Error: no place is known")
+    monkeypatch.setattr(config, "HOME_PLACE", "Viseu")
+    assert run(conn, "get_weather", {"place": None, "day": "hoje"}) == "Viseu +0"
+    assert run(conn, "get_weather", {"place": "Braga", "day": "um dia"}).startswith("Error: day")

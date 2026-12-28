@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from ollama import Client, ResponseError
 
 from evals.cases import CASES, NOW
-from orbit import agent, config, db, tools
+from orbit import agent, config, db, tools, weather
 
 # Signs of Brazilian Portuguese. Orbit must speak European Portuguese.
 BRAZILIAN = r"\bvocês?\b|\b(estou|estás|está|estão) \w+(ando|endo|indo)\b"
@@ -22,6 +22,22 @@ class FixedClock(datetime):
     @classmethod
     def now(cls, tz=None):
         return NOW
+
+
+def fake_forecast(place, day, today):
+    """Made-up weather, so that the results do not change: rain tomorrow, dry on other days."""
+    rainy = (day - today).days == 1
+    code, rain = (63, 90) if rainy else (0, 0)
+    forecast = {
+        "daily": {
+            "weather_code": [code],
+            "temperature_2m_min": [9],
+            "temperature_2m_max": [21],
+            "precipitation_probability_max": [rain],
+        },
+        "current": {"weather_code": 0, "temperature_2m": 17},
+    }
+    return weather._describe({"name": place, "country": "Portugal"}, forecast, day, today)
 
 
 class Accept(agent.Interface):
@@ -129,6 +145,8 @@ def run_model(client, model):
 def main():
     agent.datetime = FixedClock
     tools._now = lambda: NOW
+    weather.get_forecast = fake_forecast
+    config.WEATHER_ENABLED, config.HOME_PLACE = True, ""
     client = Client(host=config.OLLAMA_HOST, timeout=180)
     summaries = []
     for model in sys.argv[1:] or [config.MODEL]:

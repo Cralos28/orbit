@@ -94,6 +94,7 @@ class Turn:
         self.said = []
         self.replying = False  # The model has started to write the answer.
         self.forgot = False  # A memory was deleted.
+        self.deleted_with = set()  # Tools that already deleted something.
 
     def say(self, text):
         self.said.append(text)
@@ -117,6 +118,10 @@ class Turn:
                 return self._reply()
 
             key = (name, json.dumps(arguments, sort_keys=True))
+            if name in self.deleted_with:
+                # One call can delete several items. The small model went on to delete others.
+                key = name
+                already_called.add(key)
             if key in already_called:
                 result = f"You already did this. Choose {tools.REPLY}."
             else:
@@ -126,7 +131,12 @@ class Turn:
                 # A "no" ends the request, so the model cannot insist.
                 return self.say(NOTHING_DELETED)
             self.messages.append({"role": "assistant", "content": step})
-            self.messages.append({"role": "tool", "tool_name": name, "content": result})
+            # Without this reminder, the small model added actions nobody asked for.
+            content = (
+                f"{result}\nThe user's whole message was: {self.question}\n"
+                f"If all of it is done, choose {tools.REPLY}. If not, do only what is missing."
+            )
+            self.messages.append({"role": "tool", "tool_name": name, "content": content})
         self.say(GAVE_UP)
 
     def _run_tool(self, name, arguments):
@@ -136,6 +146,7 @@ class Turn:
             # What was deleted is always stated by the code, not the model.
             self.say(f"{result}\n")
             self.forgot = self.forgot or name == "delete_memories"
+            self.deleted_with.add(name)
         card = tools.card(self.conn, name, arguments, result)
         if card:
             self.interface.show_action(card)

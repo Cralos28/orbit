@@ -17,5 +17,9 @@ WEB_PORT = int(os.getenv("WEB_PORT", "8000"))
 REMINDER_TIME = datetime.strptime(os.getenv("REMINDER_TIME", "09:00"), "%H:%M").strftime("%H:%M")
 # How much text the model can see at once. More needs more memory.
 CONTEXT_TOKENS = int(os.getenv("CONTEXT_TOKENS", "8192"))
+# Weather questions send the name of the place to open-meteo.com, so they are off by default.
+WEATHER_ENABLED = os.getenv("WEATHER_ENABLED", "false").strip().lower() == "true"
+# Place to use when the user names none. May be empty.
+HOME_PLACE = os.getenv("HOME_PLACE", "").strip()
 # How many past messages are sent to the model with each request, if they fit.
 HISTORY_LIMIT = int(os.getenv("HISTORY_LIMIT", "20"))

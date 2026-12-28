@@ -3,7 +3,8 @@
 import json
 from datetime import datetime, timedelta
 
-from orbit import config, db
+from orbit import config, db, weather
+from orbit.calculator import calculate
 from orbit.dates import DAY_PATTERN, NEAR_DAYS, WEEKDAYS, describe_day, find_day
 
 # Not a real tool: the model picks it when there is nothing left to do.
@@ -125,6 +126,29 @@ def reopen_task(conn, task_id):
     return f"Task {task['id']} is open again: {task['title']}."
 
 
+def run_calculation(conn, expression):
+    expression = _required_text(expression, "expression")
+    try:
+        return f"{expression} = {calculate(expression)}"
+    except ValueError as error:
+        raise ToolError(f"{error}.") from None
+
+
+def get_weather(conn, place=None, day=None):
+    place = place or config.HOME_PLACE
+    if not place:
+        raise ToolError("no place is known. Choose reply and ask the user which town.")
+    today = _now().date()
+    try:
+        return weather.get_forecast(
+            _required_text(place, "place"), find_day(day or "hoje", today), today
+        )
+    except weather.WeatherError as error:
+        raise ToolError(str(error)) from None
+    except (TypeError, ValueError):
+        raise ToolError("day must be a valid day, such as sexta-feira or 8 de junho.") from None
+
+
 def _pick(items, ids):
     """Return the items with these ids, or fail if any of them does not exist."""
     if not isinstance(ids, list) or not ids:
@@ -169,6 +193,7 @@ def _question(text, items):
     return "\n".join([text, *(f"  - {item}" for item in items)])
 
 
+# Tools that send data outside have `enabled`: a function that reads the setting from `.env`.
 # `confirmation` is None, or a function that writes the question shown to the user.
 # The question comes from the database, never from the model.
 TOOLS = {
@@ -270,13 +295,52 @@ TOOLS = {
         "required": ["memory_ids"],
         "confirmation": _confirm_delete_memories,
     },
+    "calculate": {
+        "function": run_calculation,
+        "description": "Work out any sum. Always use it for sums, never do them yourself.",
+        "parameters": {
+            "expression": {
+                "type": "string",
+                "description": "Only numbers, + - * / ** and brackets, with a decimal point. "
+                "No units or words. A percentage such as 7% of 30 is 30*7/100.",
+            },
+        },
+        "required": ["expression"],
+        "confirmation": None,
+    },
+    "get_weather": {
+        "function": get_weather,
+        "description": "Get the real weather: the forecast for a day, and how it is now.",
+        "parameters": {
+            "place": {
+                "type": ["string", "null"],
+                "description": "Name of the town only. Null if the user named none and you do "
+                "not know where they live.",
+            },
+            "day": {
+                "anyOf": [
+                    {"enum": [*NEAR_DAYS, *WEEKDAYS]},
+                    {"type": "string", "pattern": DAY_PATTERN},
+                ],
+                "description": "Day as the user said it, such as hoje, sexta-feira or 8 de junho.",
+            },
+        },
+        "required": [],
+        "confirmation": None,
+        "enabled": lambda: config.WEATHER_ENABLED,
+    },
 }
+
+
+def available():
+    """Return the tools the model can use, without those turned off in the settings."""
+    return {name: tool for name, tool in TOOLS.items() if tool.get("enabled", lambda: True)()}
 
 
 def describe():
     """List the tools for the system prompt."""
     lines = []
-    for name, tool in TOOLS.items():
+    for name, tool in available().items():
         lines.append(f"- {name}: {tool['description']}")
         for parameter, details in tool["parameters"].items():
             lines.append(f"  - {parameter}: {details['description']}")
@@ -298,7 +362,7 @@ def step_schema(conn):
         "delete_tasks": open_ids + completed_ids,
         "delete_memories": memory_ids,
     }
-    parameters = {name: tool["parameters"] for name, tool in TOOLS.items()}
+    parameters = {name: tool["parameters"] for name, tool in available().items()}
     for name, ids in valid_ids.items():
         if not ids:
             del parameters[name]
@@ -353,6 +417,10 @@ def card(conn, name, arguments, result):
     if name == "save_memory":
         text = arguments["content"].strip()
         return {"label": "Memória guardada", "text": text, "due_date": None, "due_time": None}
+    # Written by the code, so the user sees the right numbers even if the model gets them wrong.
+    if name in ("calculate", "get_weather"):
+        label = "Conta" if name == "calculate" else "Meteorologia (Open-Meteo)"
+        return {"label": label, "text": result, "due_date": None, "due_time": None}
     if name == "create_task":
         task = max(db.open_tasks(conn), key=lambda item: item["id"])
         label = "Tarefa criada"
@@ -374,7 +442,7 @@ def succeeded(result):
 
 
 def _run(conn, name, arguments, confirm):
-    tool = TOOLS.get(name)
+    tool = available().get(name)
     if tool is None:
         return f"Error: there is no tool called {name}."
     unknown = set(arguments) - set(tool["parameters"])

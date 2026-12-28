@@ -218,3 +218,21 @@ def test_stopping_closes_the_request_to_ollama(conn):
 
     agent.ask(Client(step("reply"), "um dois três"), conn, "conta", Screen(no, stop_after="um"))
     assert closed == [True, True]
+
+
+def test_a_request_deletes_only_once(conn):
+    db.create_task(conn, "Luz")
+    db.create_task(conn, "Pão")
+    client = FakeClient(
+        step("delete_tasks", task_ids=[1]), step("delete_tasks", task_ids=[2]), step("reply")
+    )
+    questions = []
+    assert ask(client, conn, "apaga a luz", lambda q: not questions.append(q)) == "Apagado: Luz."
+    assert len(questions) == 1
+    assert [t["title"] for t in db.open_tasks(conn)] == ["Pão"]
+
+
+def test_the_model_is_reminded_of_the_request_after_each_action(conn):
+    client = FakeClient(step("create_task", title="Luz"), step("reply"), "Feito.")
+    ask(client, conn, "paga a luz", no)
+    assert "The user's whole message was: paga a luz" in client.requests[1][-1]["content"]

@@ -29,6 +29,9 @@ Answers appear as they are written, and can be stopped. Actions already done are
 Old conversations are searched by the words of each message, and up to 3 excerpts go to the model.
 All memories are always sent: a word search would not link "satay" to a peanut allergy.
 
+Sums are worked out in code. The weather comes from Open-Meteo, only if `WEATHER_ENABLED=true` in `.env`.
+Both show a card written by the code, because the model may repeat the numbers wrongly.
+
 ## Commands (PowerShell)
 
 - Activate the environment: `.venv\Scripts\activate`
@@ -53,7 +56,10 @@ All memories are always sent: a word search would not link "satay" to a peanut a
 - `Interface`, in `orbit/agent.py`: what the web page and the terminal implement to show text and
   actions, ask for confirmation and stop
 - `orbit/tools.py`: available actions; new ones go in the `TOOLS` dictionary.
-  A destructive one needs a `confirmation` function, which writes the question from the database
+  A destructive one needs a `confirmation` function, which writes the question from the database.
+  One that sends data outside needs an `enabled` function and stays off by default
+- `orbit/calculator.py`: sums, without ever running Python code
+- `orbit/weather.py`: forecasts. Only the place, its coordinates and the day are sent outside
 - `orbit/config.py`: settings read from `.env`
 - `orbit/context.py`: chooses the messages the model sees: the recent ones that fit in
   `CONTEXT_TOKENS`, and excerpts of older ones. The search does not go past the last forgotten memory
@@ -62,7 +68,7 @@ All memories are always sent: a word search would not link "satay" to a peanut a
 - `orbit/prompt.py`: system prompt. The code, not the model, tells the user what was deleted. Deleting a
   memory removes its text from the log and stops sending earlier messages to the model
 - `tests/`: tests, using a fake model
-- `evals/`: 47 sentences with the right outcome, run on the real model at a fixed date. Run it before and
+- `evals/`: 55 sentences with the right outcome, run on the real model at a fixed date with made-up weather. Run it before and
   after changing the prompt, the tools or the model. Never copy its sentences into the prompt
 
 ## Rules
@@ -91,8 +97,9 @@ v1.0.0 is released: chat, tasks, reminders, memories, confirmations, web page an
    `qwen3.5:2b` 23/40 (1.9 s).
 2. ~~**Memory search**: find old conversations, with SQLite FTS5.~~ (done)
    `qwen3.5:4b`: 45/47 (median 4.9 s). One run is noisy: a written answer or two can change by chance.
-3. **More tools**: calculator, weather and web search. The last two send data outside, so they stay off
-   until enabled in `.env`.
+3. **More tools**. Those that send data outside stay off until enabled in `.env`:
+   1. ~~Calculator and weather~~ (done). `qwen3.5:4b`: 53/55 (median 5.8 s)
+   2. Web search. Choose the service first
 4. **Think before answering**: split hard requests into steps, keep simple ones fast.
 5. **Morning summary**: today's tasks, late ones and the weather, without being asked.
 

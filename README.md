@@ -2,7 +2,7 @@
 
 A personal AI assistant that speaks European Portuguese and runs at home, on local models through
 [Ollama](https://ollama.com). Your conversations, tasks and memories stay in a SQLite file on your
-computer.
+computer. Only the weather, off by default, uses an outside service.
 
 ## What it does
 
@@ -13,6 +13,7 @@ computer.
 - Shows an alert when a task is due, while the web page is open.
 - Remembers facts you ask it to remember, and forgets them when you ask.
 - Finds what you said in old conversations when it matters for your question.
+- Works out sums, and tells the weather if you turn it on.
 - Always asks before deleting, and logs every action.
 
 ## Setup
@@ -35,6 +36,10 @@ On Linux, activate with `source .venv/bin/activate`. Orbit has only been tested 
 Then open http://localhost:8000. For the terminal version, run `python main.py`.
 
 To change the model, port or reminder time, copy `.env.example` to `.env` and edit it.
+
+For the weather, set `WEATHER_ENABLED=true` there, and your town in `HOME_PLACE` if you like. Orbit
+then sends the name of the place, its coordinates and the day to [Open-Meteo](https://open-meteo.com),
+which provides the data under CC BY 4.0.
 
 ## Limits
 
