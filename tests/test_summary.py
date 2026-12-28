@@ -2,7 +2,7 @@ from datetime import datetime
 
 import pytest
 
-from orbit import db, summary, tools
+from orbit import config, db, summary, tools
 
 NOW = datetime(2026, 12, 28, 14, 20)
 
@@ -16,6 +16,12 @@ def task(title, due_date=None, due_time=None):
 )
 def test_greeting_depends_on_the_hour(hour, hello):
     assert summary.greeting(NOW.replace(hour=hour), []).startswith(hello)
+
+
+def test_greets_by_name_only_if_it_is_known(monkeypatch):
+    assert summary.hello(NOW) == "Boa tarde."
+    monkeypatch.setattr(config, "USER_NAME", "Ana")
+    assert summary.hello(NOW) == "Boa tarde, Ana."
 
 
 def test_greeting_has_the_tasks_of_today_and_the_late_ones():

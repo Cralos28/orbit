@@ -2,20 +2,24 @@
 
 import json
 
-from orbit import db, tools
+from orbit import config, db, tools
 
 LOG_ROWS = 50  # How far back to look. Some rows are errors or have nothing to show.
 
 
+def hello(now):
+    """Greet the user, by name if it is in the settings."""
+    if 6 <= now.hour < 13:
+        words = "Bom dia"
+    elif 13 <= now.hour < 20:
+        words = "Boa tarde"
+    else:
+        words = "Boa noite"
+    return f"{words}, {config.USER_NAME}." if config.USER_NAME else f"{words}."
+
+
 def greeting(now, tasks):
     """Greet the user with the tasks of today and the late ones."""
-    if 6 <= now.hour < 13:
-        hello = "Bom dia."
-    elif 13 <= now.hour < 20:
-        hello = "Boa tarde."
-    else:
-        hello = "Boa noite."
-
     today = now.date().isoformat()
     late, due = [], []
     for task in tasks:
@@ -24,7 +28,7 @@ def greeting(now, tasks):
         moment = f"{task['due_date']} {task['due_time'] or '23:59'}"
         (late if moment < f"{now:%Y-%m-%d %H:%M}" else due).append(task)
 
-    sentences = [hello]
+    sentences = [hello(now)]
     if due:
         sentences.append(f"Hoje ainda tens {_list([_describe(task) for task in due])}.")
     if late:

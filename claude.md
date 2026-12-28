@@ -45,6 +45,10 @@ ones and, only if `NEWS_ENABLED=true` in `.env`, two news for each area (AI, sof
 They come from RSS feeds and the model summarises them one at a time, in the background; the user's requests go
 first. The user can mark each one as interesting or not. This is saved but not used yet.
 
+The summary takes the whole page: a greeting (by name, if `USER_NAME` is in `.env`), then the network slides to
+the side and one part appears at a time. It moves on by itself, stops while the mouse is over the text, and can
+be paused or skipped. Email will be another part.
+
 In messages with several requests, the code makes some steps wait once: a search until the rest is done, a task
 with a condition ("se chover") until the condition is checked, and a deletion when the user says something is
 already done. The model picks tasks and memories by name, because it mixed up their numbers.
@@ -66,7 +70,8 @@ already done. The model picks tasks and memories by name, because it mixed up th
 
 - `web.py`: local web server, using only the standard library. It answers only its own page
 - `frontend/`: the web page, in React with Vite and plain JavaScript. Theme colours are in
-  `frontend/src/theme.css`, and the network is drawn in `frontend/src/drawing.js`. Node is only needed to build it
+  `frontend/src/theme.css`, the network is drawn in
+  `frontend/src/drawing.js` and the summary of the day is `frontend/src/Summary.jsx`. Node is only needed to build it
 - `static/`: the built page, served by `web.py`. Never edit it by hand; commit it with `frontend/`,
   so the Raspberry Pi does not need Node
 - `main.py`: terminal interface

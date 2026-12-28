@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import Alerts from "./Alerts.jsx";
 import { request, stream } from "./api.js";
@@ -7,12 +7,15 @@ import Caption from "./Caption.jsx";
 import Conversation from "./Conversation.jsx";
 import Network from "./Network.jsx";
 import { Done, Today, dayOf } from "./Panels.jsx";
+import Summary from "./Summary.jsx";
 import useAlerts from "./useAlerts.js";
 
 const HEALTH_INTERVAL = 30_000;
 const BRIEF_INTERVAL = 2_000;
 const BRIEF_HOUR = 6; // The summary of the day is not shown before this.
+const LEFT_OPEN = 60_000; // After this, somebody may not be looking at the page.
 const EMPTY = {
+  hello: "",
   greeting: "",
   tasks: [],
   completed: [],
@@ -21,7 +24,7 @@ const EMPTY = {
   network: { points: [], links: [] },
   capabilities: [],
 };
-const NOTHING = { question: "", answer: "", cards: [], trail: [], error: false, summary: false };
+const NOTHING = { question: "", answer: "", cards: [], trail: [], error: false };
 const NO_NEWS = { news: [], working: false, notes: [] };
 
 // Private windows may refuse to save things. The page still works.
@@ -54,7 +57,10 @@ export default function App() {
   const [text, setText] = useState("");
   const [talking, setTalking] = useState(false); // The conversation is open.
   const [now, setNow] = useState(() => new Date());
+  const [summary, setSummary] = useState(null); // The tasks it shows, while it is open.
+  const [summaryTrail, setSummaryTrail] = useState([]);
   const input = useRef(null);
+  const slot = useRef(null); // Where the network is drawn.
 
   const { alerts, check, answer, permission, allowNotifications } = useAlerts();
 
@@ -100,27 +106,36 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    if (status === "idle") input.current.focus();
-  }, [status]);
+    if (status === "idle" && !summary) input.current.focus();
+  }, [status, summary]);
 
-  const showSummary = useCallback(async () => {
-    setTurn({ ...NOTHING, summary: true });
-    const [state, result] = await Promise.all([loadState(), request("/api/brief", {})]);
-    if (!result.error) setBrief(result);
-    // A request made meanwhile takes the place of the summary.
-    setTurn((current) =>
-      current.summary
-        ? { ...current, answer: state.error ?? state.greeting, error: Boolean(state.error) }
-        : current
-    );
-  }, [loadState]);
+  const showSummary = useCallback(
+    async (alone) => {
+      const [state, result] = await Promise.all([loadState(), request("/api/brief", {})]);
+      if (!result.error) setBrief(result);
+      if (state.error) return setTurn({ ...NOTHING, answer: state.error, error: true });
+      const day = dayOf(new Date());
+      const due = state.tasks.filter((task) => task.due_date && task.due_date <= day);
+      const late = (task) => Number(task.due_date < day);
+      setSummary({
+        tasks: due.sort((a, b) => late(a) - late(b)), // The late ones at the end.
+        wait: alone && performance.now() > LEFT_OPEN,
+      });
+    },
+    [loadState]
+  );
+
+  function closeSummary() {
+    setSummary(null);
+    setTurn({ ...NOTHING, answer: "Estou aqui se precisares." });
+  }
 
   // Show the summary the first time each day, also when the page was left open during the night.
   const today = now.getHours() >= BRIEF_HOUR ? dayOf(now) : null;
   useEffect(() => {
     if (status !== "idle" || !today || recall("summary") === today) return;
     remember("summary", today);
-    showSummary();
+    showSummary(true);
   }, [status, today, showSummary]);
 
   useEffect(() => {
@@ -141,17 +156,6 @@ export default function App() {
     const result = await request("/api/news", { id, interesting });
     if (!result.error) setBrief(result);
   }
-
-  // The summary uses the tasks of today, the late ones and the news.
-  const day = dayOf(now);
-  const summaryTrail = useMemo(
-    () =>
-      [
-        { capability: "tasks", ids: saved.tasks.filter((t) => t.due_date && t.due_date <= day).map((t) => t.id) },
-        { capability: "news", ids: brief.news.map(({ id }) => id) },
-      ].filter(({ ids }) => ids.length),
-    [saved.tasks, brief.news, day]
-  );
 
   // Send a request and show what comes back, until an answer, an error or a confirmation.
   async function exchange(path, body) {
@@ -209,20 +213,28 @@ export default function App() {
 
   const working = status === "thinking" || status === "stopping";
   return (
-    <div className="app">
+    <div className={`app ${summary ? "in-summary" : ""}`}>
       <header>
         <h1>Orbit</h1>
         <p>
           <strong>{now.toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" })}</strong>{" "}
           {now.toLocaleDateString("pt-PT", { weekday: "long", day: "numeric", month: "long" })}
         </p>
-        <p className="state">{describe(status, turn)}</p>
-        {permission === "default" && (
-          <button onClick={allowNotifications}>Ativar notificações</button>
+        {summary ? (
+          <button className="skip" onClick={closeSummary}>
+            Saltar resumo
+          </button>
+        ) : (
+          <>
+            <p className="state">{describe(status, turn)}</p>
+            {permission === "default" && (
+              <button onClick={allowNotifications}>Ativar notificações</button>
+            )}
+            <button onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
+              {theme === "dark" ? "Tema claro" : "Tema escuro"}
+            </button>
+          </>
         )}
-        <button onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
-          {theme === "dark" ? "Tema claro" : "Tema escuro"}
-        </button>
       </header>
 
       <div className="notices">
@@ -231,65 +243,85 @@ export default function App() {
             {health.problem}
           </p>
         )}
-        <Alerts alerts={alerts} onAnswer={answerAlert} />
+        {!summary && <Alerts alerts={alerts} onAnswer={answerAlert} />}
       </div>
 
-      <div className="columns">
-        <Today tasks={saved.tasks} completed={saved.completed} now={now} />
-        <main>
-          <Network
-            network={saved.network}
-            trail={turn.summary ? summaryTrail : turn.trail}
-            status={status}
-            theme={theme}
-            enabled={saved.capabilities}
-          />
-          <Caption
-            {...turn}
-            status={status}
-            brief={turn.summary ? brief : null}
+      <div className="stage">
+        <Network
+          slot={slot}
+          network={saved.network}
+          trail={summary ? summaryTrail : turn.trail}
+          status={summary && summaryTrail.length ? "thinking" : status}
+          theme={theme}
+          enabled={saved.capabilities}
+        />
+        {summary ? (
+          <Summary
+            slot={slot}
+            hello={saved.hello}
+            wait={summary.wait}
+            tasks={summary.tasks}
+            open={saved.tasks.map(({ id }) => id)}
+            brief={brief}
+            today={dayOf(now)}
+            onDone={answerAlert}
             onRate={rate}
-            confirmation={confirmation}
-            onConfirm={answerConfirmation}
+            onTrail={setSummaryTrail}
+            onFinish={closeSummary}
           />
-        </main>
-        <Done actions={saved.actions} memories={saved.memories} now={now} />
+        ) : (
+          <div className="columns">
+            <Today tasks={saved.tasks} completed={saved.completed} now={now} />
+            <main>
+              <div className="network" ref={slot} />
+              <Caption
+                {...turn}
+                status={status}
+                confirmation={confirmation}
+                onConfirm={answerConfirmation}
+              />
+            </main>
+            <Done actions={saved.actions} memories={saved.memories} now={now} />
+          </div>
+        )}
       </div>
 
-      <footer>
-        <form onSubmit={submit}>
-          <label htmlFor="text" className="hidden-label">
-            Do que precisas?
-          </label>
-          <input
-            id="text"
-            ref={input}
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            maxLength={4000}
-            autoComplete="off"
-            placeholder="Do que precisas?"
-          />
-          {working ? (
-            <button key="stop" type="button" onClick={stop} disabled={status === "stopping"}>
-              Parar
+      {!summary && (
+        <footer>
+          <form onSubmit={submit}>
+            <label htmlFor="text" className="hidden-label">
+              Do que precisas?
+            </label>
+            <input
+              id="text"
+              ref={input}
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              maxLength={4000}
+              autoComplete="off"
+              placeholder="Do que precisas?"
+            />
+            {working ? (
+              <button key="stop" type="button" onClick={stop} disabled={status === "stopping"}>
+                Parar
+              </button>
+            ) : (
+              <button key="send" className="primary" disabled={status !== "idle"}>
+                Pedir
+              </button>
+            )}
+          </form>
+          <p>
+            {health.model}{" "}
+            <button type="button" onClick={() => showSummary(false)} disabled={status !== "idle"}>
+              Resumo do dia
             </button>
-          ) : (
-            <button key="send" className="primary" disabled={status !== "idle"}>
-              Pedir
+            <button type="button" onClick={() => setTalking(true)}>
+              Ver a conversa
             </button>
-          )}
-        </form>
-        <p>
-          {health.model}{" "}
-          <button type="button" onClick={showSummary} disabled={status !== "idle"}>
-            Resumo do dia
-          </button>
-          <button type="button" onClick={() => setTalking(true)}>
-            Ver a conversa
-          </button>
-        </p>
-      </footer>
+          </p>
+        </footer>
+      )}
       {talking && <Conversation messages={messages} onClose={() => setTalking(false)} />}
     </div>
   );

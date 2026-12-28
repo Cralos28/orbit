@@ -84,6 +84,7 @@ class Session:
         try:
             tasks = db.open_tasks(conn)
             return {
+                "hello": summary.hello(datetime.now()),
                 "greeting": summary.greeting(datetime.now(), tasks),
                 "messages": db.recent_messages(conn, config.HISTORY_LIMIT),
                 "tasks": tasks,

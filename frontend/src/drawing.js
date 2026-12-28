@@ -6,6 +6,7 @@ const MESH = 170;
 const FRAME = 1000 / 60; // Fast screens do not need more, and the computer stays free for the model.
 const SPEED = { idle: 0.1, thinking: 0.45, stopping: 0.2, confirming: 0.05, loading: 0.1 };
 const TILT = 0.35;
+const SLIDE = 0.7; // How fast the sphere goes to another place.
 const STEP = 0.5; // Seconds that the light takes from one point to the next.
 const STOPS = 12; // Points of one step in the path, so that a long list does not cover everything.
 
@@ -31,8 +32,10 @@ const ease = (from, to, seconds) => from + (to - from) * (1 - Math.exp(-5 * seco
 export const keyOf = (kind, id) => `${kind}:${id}`;
 
 export default class Drawing {
-  constructor(canvas) {
+  // `slot.current` is the element where the sphere should be. It may change.
+  constructor(canvas, slot) {
     this.canvas = canvas;
+    this.slot = slot;
     this.pen = canvas.getContext("2d");
     this.still = window.matchMedia("(prefers-reduced-motion: reduce)");
     this.places = new Map(); // Item to place on the sphere, kept so that items do not jump.
@@ -54,7 +57,6 @@ export default class Drawing {
     this.readColours();
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(canvas);
-    this.observer.observe(canvas.parentElement);
     this.frame = requestAnimationFrame((now) => this.loop(now));
   }
 
@@ -69,23 +71,35 @@ export default class Drawing {
     this.colours = { accent: read("accent"), text: read("text"), background: read("background") };
   }
 
-  // The canvas fills the whole column, and the sphere stays in the part above the answer.
   resize() {
     const scale = Math.min(window.devicePixelRatio || 1, 2);
     const { clientWidth: width, clientHeight: height } = this.canvas;
-    this.space = this.canvas.parentElement.clientHeight;
-    this.middle ??= this.space / 2;
-    this.radius ??= this.fit(width);
-    if (width === this.width && height === this.height) return;
+    if (!width || !height || (width === this.width && height === this.height)) return;
     [this.width, this.height] = [width, height];
+    if (!this.radius) this.arrive();
     this.canvas.width = width * scale;
     this.canvas.height = height * scale;
     this.pen.setTransform(scale, 0, 0, scale, 0, 0);
     this.draw();
   }
 
-  fit(width) {
-    return Math.min(width * 0.35, this.space * 0.43);
+  // Where the sphere should be now, in the canvas.
+  place() {
+    const box = this.slot.current?.getBoundingClientRect();
+    if (box?.height) {
+      const own = this.canvas.getBoundingClientRect();
+      this.goal = {
+        x: box.left - own.left + box.width / 2,
+        y: box.top - own.top + box.height / 2,
+        radius: Math.min(box.width * 0.35, box.height * 0.43),
+      };
+    }
+    return this.goal ?? { x: this.width / 2, y: this.height / 2, radius: 1 };
+  }
+
+  arrive() {
+    const { x, y, radius } = this.place();
+    [this.across, this.middle, this.radius] = [x, y, radius];
   }
 
   setNetwork({ points, links }) {
@@ -109,10 +123,13 @@ export default class Drawing {
 
   // The steps of the last request: [{ capability, ids }]. A tool that saves nothing has no ids.
   setTrail(trail) {
-    if (!trail.length) this.reached = this.signal = 0;
+    const before = this.trail.flat();
     this.light = 0; // It moves to the new step, so it fades in there.
     this.trail = trail.map(({ capability, ids }) => (ids.length ? ids : [0]).map((id) => keyOf(capability, id)));
-    this.lit = new Set(this.trail.flat());
+    const after = this.trail.flat();
+    this.lit = new Set(after);
+    // A longer path grows from where it was. A different one starts again.
+    if (!after.length || before.some((key, i) => key !== after[i])) this.reached = this.signal = 0;
   }
 
   loop(now) {
@@ -139,12 +156,14 @@ export default class Drawing {
     if (!this.width) return;
     const steps = this.path.length;
     if (this.still.matches) {
-      [this.middle, this.radius] = [this.space / 2, this.fit(this.width)];
+      this.arrive();
       [this.effort, this.focus, this.reached] = [Number(this.working), Math.min(steps, 1), steps];
       return;
     }
-    this.middle = ease(this.middle, this.space / 2, seconds);
-    this.radius = ease(this.radius, this.fit(this.width), seconds);
+    const { x, y, radius } = this.place();
+    this.across = ease(this.across, x, seconds * SLIDE);
+    this.middle = ease(this.middle, y, seconds * SLIDE);
+    this.radius = ease(this.radius, radius, seconds * SLIDE);
     this.speed = ease(this.speed, SPEED[this.status], seconds);
     this.effort = ease(this.effort, Number(this.working), seconds);
     this.focus = ease(this.focus, Math.min(steps, 1), seconds);
@@ -178,7 +197,7 @@ export default class Drawing {
   draw() {
     const { pen, width, height, colours, radius } = this;
     if (!width || !height) return;
-    const centre = { x: width / 2, y: this.middle };
+    const centre = { x: this.across, y: this.middle };
     pen.clearRect(0, 0, width, height);
 
     const glow = pen.createRadialGradient(centre.x, centre.y, 0, centre.x, centre.y, radius * 1.12);

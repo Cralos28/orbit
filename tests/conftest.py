@@ -19,6 +19,7 @@ def no_network_or_personal_settings(monkeypatch):
     monkeypatch.setattr(search, "_request", refuse)
     monkeypatch.setattr(news, "_get", refuse)
     monkeypatch.setattr(config, "NEWS_ENABLED", False)
+    monkeypatch.setattr(config, "USER_NAME", "")
     monkeypatch.setattr(config, "SEARXNG_URL", "")
     monkeypatch.setattr(config, "WEATHER_ENABLED", False)
     monkeypatch.setattr(config, "HOME_PLACE", "")
