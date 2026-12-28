@@ -259,3 +259,33 @@ def test_after_a_search_the_model_can_only_reply(conn, monkeypatch):
             "links": [{"title": "Museu", "url": "https://museu.pt/", "site": "museu.pt"}],
         }
     ]
+
+
+def test_shows_what_is_really_used_in_order(conn, monkeypatch):
+    monkeypatch.setattr(config, "HISTORY_LIMIT", 0)
+    db.save_exchange(conn, "A luz subiu de preço", "Que chatice.")
+    db.create_task(conn, "Pagar a luz")
+    used = []
+    screen = Screen(no)
+    screen.show_use = lambda capability, ids: used.append((capability, ids))
+    client = FakeClient(
+        step("complete_task", task_id=1),
+        step("create_task", title="Ver o contador"),
+        step("calculate", expression="2+2"),
+        step("reply"),
+        "Feito.",
+    )
+    agent.ask(client, conn, "Já paguei a luz", screen)
+    assert used == [
+        ("conversations", [1]),
+        ("tasks", [1]),
+        ("tasks", []),
+        ("tasks", [2]),
+        ("sums", []),
+    ]
+
+
+def test_a_plain_answer_uses_nothing(conn):
+    screen = Screen(no)
+    screen.show_use = lambda capability, ids: pytest.fail("nothing was used")
+    agent.ask(FakeClient(step("reply"), "Olá!"), conn, "Olá", screen)

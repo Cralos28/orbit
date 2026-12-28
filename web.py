@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import httpx
 from ollama import Client, ResponseError
 
-from orbit import config, db, tools
+from orbit import config, db, network, summary, tools
 from orbit.agent import Interface, ask, explain_error
 
 HOST = "127.0.0.1"
@@ -42,7 +42,7 @@ class Session:
     """Handles one message at a time, in a thread that can pause for a confirmation.
 
     `send` and `confirm` return a queue of events to show. Each event is a dictionary with
-    one key: `text` and `action` while working, then one of `LAST_EVENTS`.
+    one key: `text`, `action` and `use` while working, then one of `LAST_EVENTS`.
     """
 
     def __init__(self, client, db_path, confirm_seconds=CONFIRM_SECONDS, health_client=None):
@@ -80,10 +80,16 @@ class Session:
     def state(self):
         conn = db.connect(self.db_path)
         try:
+            tasks = db.open_tasks(conn)
             return {
+                "greeting": summary.greeting(datetime.now(), tasks),
                 "messages": db.recent_messages(conn, config.HISTORY_LIMIT),
-                "tasks": db.open_tasks(conn),
+                "tasks": tasks,
+                "completed": db.completed_today(conn),
                 "memories": db.list_memories(conn),
+                "actions": summary.recent_actions(conn),
+                "network": network.build(conn),
+                "capabilities": sorted({tool["capability"] for tool in tools.available().values()}),
             }
         finally:
             conn.close()
@@ -182,6 +188,9 @@ class Page(Interface):
 
     def show_action(self, card):
         self.events.put({"action": card})
+
+    def show_use(self, capability, ids):
+        self.events.put({"use": {"capability": capability, "ids": ids}})
 
     def show_text(self, piece):
         self.events.put({"text": piece})

@@ -43,6 +43,12 @@ class Interface:
     def show_action(self, card):
         """Show an action that was done, see `tools.card`."""
 
+    def show_use(self, capability, ids):
+        """Show what is being used: tasks, memories, conversations, weather, sums or web.
+
+        `ids` are the saved items involved. This comes from what the code does, not the model.
+        """
+
     def show_text(self, piece):
         """Show the next piece of the answer. All the pieces together are the answer."""
 
@@ -63,9 +69,12 @@ def ask(client, conn, text, interface):
         tools.list_tasks(conn),
         tools.list_completed(conn),
     )
+    history, found = build_history(conn, text, system_prompt)
+    if found:
+        interface.show_use("conversations", found)
     messages = [
         {"role": "system", "content": system_prompt},
-        *build_history(conn, text, system_prompt),
+        *history,
         {"role": "user", "content": text},
     ]
     turn = Turn(client, conn, text, messages, interface)
@@ -143,6 +152,9 @@ class Turn:
         self.say(GAVE_UP)
 
     def _run_tool(self, name, arguments):
+        capability, ids = tools.uses(self.conn, name, arguments)
+        if capability:
+            self.interface.show_use(capability, ids)
         result = tools.run(self.conn, name, arguments, self.interface.confirm)
         self.results.append(result)
         if result.startswith(tools.DELETED):
@@ -153,6 +165,9 @@ class Turn:
         card = tools.card(self.conn, name, arguments, result)
         if card:
             self.interface.show_action(card)
+            if name in ("create_task", "save_memory"):
+                # The new item exists only now.
+                self.interface.show_use(*tools.uses(self.conn, name, arguments))
         return result
 
     def _reply(self):

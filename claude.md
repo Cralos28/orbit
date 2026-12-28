@@ -18,7 +18,12 @@ tasks (create, list, complete, reopen, delete), memories (save, list, delete), c
 deleting, and a log of every action in the `actions` table.
 
 Also a local web interface in React, with confirmation buttons, action cards, light and dark mode
-and a warning when Ollama is off.
+and a warning when Ollama is off. It is an assistant more than a chat: the day on the left, what Orbit did
+and knows on the right, and a network in the middle. The whole conversation opens in a window.
+
+The network is real: each point is an open task, a memory, an old exchange or a tool that saves nothing. Only
+the points used in the current or last request light up, joined in the order the code used them. Names appear
+only under the mouse. The faint mesh is decoration.
 
 Tasks can have a time. The web page shows an alert, and a browser notification if allowed, when a task
 is due (at `REMINDER_TIME` if it has only a date). Alerts missed while Orbit was off appear later.
@@ -51,17 +56,20 @@ the words searched for and the sources. After a search the model can only reply:
 
 - `web.py`: local web server, using only the standard library. It answers only its own page
 - `frontend/`: the web page, in React with Vite and plain JavaScript. Theme colours are in
-  `frontend/src/theme.css`. Node is only needed to build it
+  `frontend/src/theme.css`, and the network is drawn in `frontend/src/drawing.js`. Node is only needed to build it
 - `static/`: the built page, served by `web.py`. Never edit it by hand; commit it with `frontend/`,
   so the Raspberry Pi does not need Node
 - `main.py`: terminal interface
 - `orbit/agent.py`: loop between the model and the tools. Each step the model must pick a tool or
   `reply` in JSON; with Ollama's normal tool calling it claimed actions it had not done
 - `Interface`, in `orbit/agent.py`: what the web page and the terminal implement to show text and
-  actions, ask for confirmation and stop
+  actions, say what is being used (`show_use`), ask for confirmation and stop
 - `orbit/tools.py`: available actions; new ones go in the `TOOLS` dictionary.
   A destructive one needs a `confirmation` function, which writes the question from the database.
   One that sends data outside needs an `enabled` function and stays off by default
+- `orbit/network.py`: the points of the network, and the links between those that share words or were
+  said one after the other
+- `orbit/summary.py`: the greeting and the list of what Orbit did, written by the code
 - `orbit/calculator.py`: sums, without ever running Python code
 - `orbit/search.py`: web search, asking SearXNG
 - `infra/`: starting everything, Docker and the settings of the services. See `infra/README.md`
@@ -107,8 +115,10 @@ v1.0.0 is released: chat, tasks, reminders, memories, confirmations, web page an
 3. **More tools**. Those that send data outside stay off until enabled in `.env`:
    1. ~~Calculator and weather~~ (done). `qwen3.5:4b`: 53/55 (median 5.8 s)
    2. ~~Web search, with SearXNG~~ (done). `qwen3.5:4b`: 57/59 (median 6.7 s)
-4. **Think before answering**: split hard requests into steps, keep simple ones fast.
-5. **Morning summary**: today's tasks, late ones and the weather, without being asked.
+4. ~~**New page**: an assistant with a network of what it knows, instead of a chat.~~ (done)
+5. **Think before answering**: split hard requests into steps, keep simple ones fast.
+6. **Morning summary**: today's tasks, late ones and the weather, without being asked. The page already greets
+   with the tasks of the day.
 
 **v3**:
 

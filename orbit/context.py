@@ -32,7 +32,8 @@ def subject_words(text):
 
 
 def build_history(conn, text, system_prompt):
-    """Return the messages to send between the system prompt and the user's message.
+    """Return the messages to send between the system prompt and the user's message, and the ids of
+    the old exchanges found for it.
 
     The oldest messages are left out when they do not fit: Ollama would cut the text by itself,
     without telling. What is left out can still be found by the search.
@@ -46,14 +47,15 @@ def build_history(conn, text, system_prompt):
 
     found = db.search_exchanges(conn, subject_words(text), MAX_EXCERPTS, skip=len(recent))
     if not found:
-        return recent
-    return [*recent, {"role": "system", "content": _describe(found)}]
+        return recent, []
+    excerpts = {"role": "system", "content": _describe(found)}
+    return [*recent, excerpts], [exchange[0] for exchange in found]
 
 
 def _describe(exchanges):
     excerpts = "\n".join(
         f"[{day}] User: {_shorten(question)}\n[{day}] Orbit: {_shorten(answer)}"
-        for day, question, answer in exchanges
+        for _, day, question, answer in exchanges
     )
     return f"""Excerpts from old conversations, found by searching for words of the next message:
 {excerpts}

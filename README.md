@@ -8,6 +8,7 @@ computer. Only the weather and web search, both off by default, go outside.
 
 - Chats in European Portuguese, in the browser or the terminal. Answers appear as they are written
   and can be stopped.
+- Shows your tasks, memories and old conversations as a network, and lights up the ones it uses to answer.
 - Creates, lists, completes, reopens and deletes tasks, with dates and times said naturally:
   "lembra-me na sexta às três e meia".
 - Shows an alert when a task is due, while the web page is open.

@@ -210,11 +210,13 @@ def _question(text, items):
     return "\n".join([text, *(f"  - {item}" for item in items)])
 
 
+# `capability` is the node that lights up on the web page.
 # Tools that send data outside have `enabled`: a function that reads the setting from `.env`.
 # `confirmation` is None, or a function that writes the question shown to the user.
 # The question comes from the database, never from the model.
 TOOLS = {
     "create_task": {
+        "capability": "tasks",
         "function": create_task,
         "description": "Create a task for something the user has to do.",
         "parameters": {
@@ -243,6 +245,7 @@ TOOLS = {
         "confirmation": None,
     },
     "list_tasks": {
+        "capability": "tasks",
         "function": list_tasks,
         "description": "List the open tasks with their ids and due dates.",
         "parameters": {},
@@ -250,6 +253,7 @@ TOOLS = {
         "confirmation": None,
     },
     "complete_task": {
+        "capability": "tasks",
         "function": complete_task,
         "description": "Mark one task as done, only when the user says they did it.",
         "parameters": {
@@ -259,6 +263,7 @@ TOOLS = {
         "confirmation": None,
     },
     "save_memory": {
+        "capability": "memories",
         "function": save_memory,
         "description": "Save a lasting fact about the user, such as an allergy or preference.",
         "parameters": {
@@ -271,6 +276,7 @@ TOOLS = {
         "confirmation": None,
     },
     "list_memories": {
+        "capability": "memories",
         "function": list_memories,
         "description": "List everything saved about the user.",
         "parameters": {},
@@ -278,6 +284,7 @@ TOOLS = {
         "confirmation": None,
     },
     "reopen_task": {
+        "capability": "tasks",
         "function": reopen_task,
         "description": "Undo a completed task, when it was marked as done by mistake.",
         "parameters": {
@@ -287,6 +294,7 @@ TOOLS = {
         "confirmation": None,
     },
     "delete_tasks": {
+        "capability": "tasks",
         "function": delete_tasks,
         "description": "Delete tasks the user wants removed, cancelled or no longer needs.",
         "parameters": {
@@ -300,6 +308,7 @@ TOOLS = {
         "confirmation": _confirm_delete_tasks,
     },
     "delete_memories": {
+        "capability": "memories",
         "function": delete_memories,
         "description": "Forget facts about the user, when the user asks for it.",
         "parameters": {
@@ -313,6 +322,7 @@ TOOLS = {
         "confirmation": _confirm_delete_memories,
     },
     "calculate": {
+        "capability": "sums",
         "function": run_calculation,
         "description": "Work out any sum. Always use it for sums, never do them yourself.",
         "parameters": {
@@ -326,6 +336,7 @@ TOOLS = {
         "confirmation": None,
     },
     "get_weather": {
+        "capability": "weather",
         "function": get_weather,
         "description": "Get the real weather: the forecast for a day, and how it is now.",
         "parameters": {
@@ -347,6 +358,7 @@ TOOLS = {
         "enabled": lambda: config.WEATHER_ENABLED,
     },
     WEB_SEARCH: {
+        "capability": "web",
         "function": web_search,
         "description": "Search the internet, when the user asks for it or the answer changes "
         "with time: news, prices, results, opening hours. Not for what you already know.",
@@ -377,6 +389,27 @@ def describe():
         for parameter, details in tool["parameters"].items():
             lines.append(f"  - {parameter}: {details['description']}")
     return "\n".join(lines)
+
+
+def uses(conn, name, arguments):
+    """Return the capability a tool belongs to, and the ids of the saved items it works on."""
+    tool = available().get(name)
+    if tool is None:
+        return None, []
+    ids = []
+    if name == "list_tasks":
+        ids = [task["id"] for task in db.open_tasks(conn)]
+    elif name == "list_memories":
+        ids = [memory["id"] for memory in db.list_memories(conn)]
+    elif name == "create_task":
+        ids = [t["id"] for t in db.open_tasks(conn) if t["title"] == arguments.get("title")][-1:]
+    elif name == "save_memory":
+        ids = [m["id"] for m in db.list_memories(conn) if m["content"] == arguments.get("content")]
+    elif "task_id" in arguments:
+        ids = [arguments["task_id"]]
+    else:
+        ids = arguments.get("task_ids") or arguments.get("memory_ids") or []
+    return tool["capability"], ids
 
 
 def step_schema(conn):

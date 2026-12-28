@@ -287,3 +287,26 @@ def test_stop_reaches_only_the_current_message(site):
     site.script(answer)
     assert site.post("/api/messages", {"text": "longa"}) == (200, {"answer": "parado"})
     assert site.post("/api/messages", {"text": "curta"}) == (200, {"answer": "completa"})
+
+
+def test_state_has_what_the_page_shows(site):
+    conn = db.connect(site.path)
+    db.create_task(conn, "Luz")
+    db.create_task(conn, "Feita")
+    db.complete_task(conn, 2)
+    conn.close()
+    state = json.loads(site.request("GET", "/api/state")[1])
+    assert state["greeting"].startswith(("Bom", "Boa"))
+    assert [task["title"] for task in state["completed"]] == ["Feita"]
+    assert state["network"]["points"] == [{"kind": "tasks", "id": 1, "label": "Luz"}]
+    assert state["capabilities"] == ["memories", "sums", "tasks"]  # The others are off.
+
+
+def test_what_is_used_is_sent_to_the_page(site):
+    def answer(client, conn, text, page):
+        page.show_use("tasks", [1])
+        return "Ok"
+
+    site.script(answer)
+    _, events = site.events("/api/messages", {"text": "olá"})
+    assert events[0] == {"use": {"capability": "tasks", "ids": [1]}}

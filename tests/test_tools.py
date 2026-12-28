@@ -249,3 +249,17 @@ def test_weather_place_and_day(conn, monkeypatch):
     monkeypatch.setattr(config, "HOME_PLACE", "Viseu")
     assert run(conn, "get_weather", {"place": None, "day": "hoje"}) == "Viseu +0"
     assert run(conn, "get_weather", {"place": "Braga", "day": "um dia"}).startswith("Error: day")
+
+
+def test_every_tool_lights_up_a_capability(conn, monkeypatch):
+    monkeypatch.setattr(config, "WEATHER_ENABLED", True)
+    monkeypatch.setattr(config, "SEARXNG_URL", "http://searxng")
+    db.create_task(conn, "Luz")
+    db.save_memory(conn, "Gosta de chá")
+    for name in tools.TOOLS:
+        assert tools.uses(conn, name, {})[0] in (
+            "tasks", "memories", "sums", "weather", "web"
+        ), name
+    assert tools.uses(conn, "list_tasks", {}) == ("tasks", [1])
+    assert tools.uses(conn, "delete_memories", {"memory_ids": [1]}) == ("memories", [1])
+    assert tools.uses(conn, "invented", {}) == (None, [])

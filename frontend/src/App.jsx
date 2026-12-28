@@ -1,12 +1,25 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import Alerts from "./Alerts.jsx";
 import { request, stream } from "./api.js";
-import Chat from "./Chat.jsx";
-import Sidebar from "./Sidebar.jsx";
+import { nameOf } from "./capabilities.js";
+import Caption from "./Caption.jsx";
+import Conversation from "./Conversation.jsx";
+import Network from "./Network.jsx";
+import { Done, Today } from "./Panels.jsx";
 import useAlerts from "./useAlerts.js";
 
 const HEALTH_INTERVAL = 30_000;
+const EMPTY = {
+  greeting: "",
+  tasks: [],
+  completed: [],
+  memories: [],
+  actions: [],
+  network: { points: [], links: [] },
+  capabilities: [],
+};
+const NOTHING = { question: "", answer: "", cards: [], trail: [], error: false };
 
 function savedTheme() {
   try {
@@ -17,27 +30,26 @@ function savedTheme() {
 }
 
 export default function App() {
+  const [saved, setSaved] = useState(EMPTY); // What is in the database.
   const [messages, setMessages] = useState([]);
-  const [tasks, setTasks] = useState([]);
-  const [memories, setMemories] = useState([]);
-  const [draft, setDraft] = useState(""); // The answer while it is being written.
+  const [turn, setTurn] = useState(NOTHING); // The request being answered, or the last one.
   const [confirmation, setConfirmation] = useState(null);
   // loading, idle, thinking, stopping or confirming
   const [status, setStatus] = useState("loading");
   const [health, setHealth] = useState({ model: "", problem: null });
   const [theme, setTheme] = useState(savedTheme);
-  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 700);
+  const [text, setText] = useState("");
+  const [talking, setTalking] = useState(false); // The conversation is open.
+  const [now, setNow] = useState(() => new Date());
+  const input = useRef(null);
 
   const { alerts, check, answer, permission, allowNotifications } = useAlerts();
 
-  const add = (...added) => setMessages((current) => [...current, ...added]);
+  const add = (message) => setMessages((current) => [...current, message]);
 
   const loadState = useCallback(async () => {
     const state = await request("/api/state");
-    if (!state.error) {
-      setTasks(state.tasks);
-      setMemories(state.memories);
-    }
+    if (!state.error) setSaved(state);
     return state;
   }, []);
 
@@ -50,11 +62,8 @@ export default function App() {
 
   useEffect(() => {
     loadState().then((state) => {
-      setMessages(
-        state.error
-          ? [{ role: "error", content: state.error }]
-          : state.messages
-      );
+      setTurn({ ...NOTHING, answer: state.error ?? state.greeting, error: Boolean(state.error) });
+      setMessages(state.messages ?? []);
       setStatus("idle");
     });
   }, [loadState]);
@@ -62,14 +71,17 @@ export default function App() {
   useEffect(() => {
     checkHealth();
     const timer = setInterval(checkHealth, HEALTH_INTERVAL);
+    const clock = setInterval(() => setNow(new Date()), 5_000);
     window.addEventListener("focus", checkHealth);
     return () => {
       clearInterval(timer);
+      clearInterval(clock);
       window.removeEventListener("focus", checkHealth);
     };
   }, [checkHealth]);
 
-  useEffect(() => {
+  // Before the other effects, because the network reads its colours from the page.
+  useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
     try {
       localStorage.setItem("theme", theme);
@@ -78,26 +90,32 @@ export default function App() {
     }
   }, [theme]);
 
+  useEffect(() => {
+    if (status === "idle") input.current.focus();
+  }, [status]);
+
   // Send a request and show what comes back, until an answer, an error or a confirmation.
   async function exchange(path, body) {
     setStatus("thinking");
     for await (const event of stream(path, body)) {
       if (event.text) {
-        setDraft((current) => current + event.text);
+        setTurn((current) => ({ ...current, answer: current.answer + event.text }));
+      } else if (event.use) {
+        setTurn((current) => ({ ...current, trail: extend(current.trail, event.use) }));
       } else if (event.action) {
         add({ role: "action", action: event.action });
+        setTurn((current) => ({ ...current, cards: [...current.cards, event.action] }));
+        loadState(); // Show the new task or memory right away.
       } else if (event.confirm) {
         setConfirmation(event.confirm);
         setStatus("confirming");
         return;
       } else {
-        setDraft("");
-        add(
-          event.error
-            ? { role: "error", content: event.error }
-            : { role: "assistant", content: event.answer }
-        );
-        if (event.error) checkHealth();
+        const error = Boolean(event.error);
+        const content = event.error ?? event.answer;
+        add({ role: error ? "error" : "assistant", content });
+        setTurn((current) => ({ ...current, answer: content, error }));
+        if (error) checkHealth();
       }
     }
     await loadState();
@@ -105,14 +123,19 @@ export default function App() {
     setStatus("idle");
   }
 
+  function submit(event) {
+    event.preventDefault();
+    const question = text.trim();
+    if (!question || status !== "idle") return;
+    setText("");
+    add({ role: "user", content: question });
+    setTurn({ ...NOTHING, question });
+    exchange("/api/messages", { text: question });
+  }
+
   function stop() {
     setStatus("stopping");
     request("/api/stop", {});
-  }
-
-  function send(text) {
-    add({ role: "user", content: text });
-    exchange("/api/messages", { text });
   }
 
   function answerConfirmation(accepted) {
@@ -125,47 +148,96 @@ export default function App() {
     loadState();
   }
 
+  const working = status === "thinking" || status === "stopping";
   return (
     <div className="app">
-      {sidebarOpen && (
-        <Sidebar
-          tasks={tasks}
-          memories={memories}
-          model={health.model}
-          onClose={() => setSidebarOpen(false)}
-        />
-      )}
-      <main>
-        <header>
-          {!sidebarOpen && (
-            <button onClick={() => setSidebarOpen(true)}>Tarefas e memórias</button>
-          )}
-          {permission === "default" && (
-            <button onClick={allowNotifications}>Ativar notificações</button>
-          )}
-          <button
-            className="theme-button"
-            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-          >
-            {theme === "dark" ? "Tema claro" : "Tema escuro"}
-          </button>
-        </header>
+      <header>
+        <h1>Orbit</h1>
+        <p>
+          <strong>{now.toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" })}</strong>{" "}
+          {now.toLocaleDateString("pt-PT", { weekday: "long", day: "numeric", month: "long" })}
+        </p>
+        <p className="state">{describe(status, turn)}</p>
+        {permission === "default" && (
+          <button onClick={allowNotifications}>Ativar notificações</button>
+        )}
+        <button onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
+          {theme === "dark" ? "Tema claro" : "Tema escuro"}
+        </button>
+      </header>
+
+      <div className="notices">
         {health.problem && (
           <p className="problem" role="status">
             {health.problem}
           </p>
         )}
         <Alerts alerts={alerts} onAnswer={answerAlert} />
-        <Chat
-          messages={messages}
-          draft={draft}
-          status={status}
-          confirmation={confirmation}
-          onSend={send}
-          onStop={stop}
-          onConfirm={answerConfirmation}
-        />
-      </main>
+      </div>
+
+      <div className="columns">
+        <Today tasks={saved.tasks} completed={saved.completed} now={now} />
+        <main>
+          <Network
+            network={saved.network}
+            trail={turn.trail}
+            status={status}
+            theme={theme}
+            enabled={saved.capabilities}
+          />
+          <Caption {...turn} status={status} confirmation={confirmation} onConfirm={answerConfirmation} />
+        </main>
+        <Done actions={saved.actions} memories={saved.memories} now={now} />
+      </div>
+
+      <footer>
+        <form onSubmit={submit}>
+          <label htmlFor="text" className="hidden-label">
+            Do que precisas?
+          </label>
+          <input
+            id="text"
+            ref={input}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            maxLength={4000}
+            autoComplete="off"
+            placeholder="Do que precisas?"
+          />
+          {working ? (
+            <button key="stop" type="button" onClick={stop} disabled={status === "stopping"}>
+              Parar
+            </button>
+          ) : (
+            <button key="send" className="primary" disabled={status !== "idle"}>
+              Pedir
+            </button>
+          )}
+        </form>
+        <p>
+          {health.model}{" "}
+          <button type="button" onClick={() => setTalking(true)}>
+            Ver a conversa
+          </button>
+        </p>
+      </footer>
+      {talking && <Conversation messages={messages} onClose={() => setTalking(false)} />}
     </div>
   );
+}
+
+// Add a step to the path, joining it to the last one when it is the same capability.
+function extend(trail, { capability, ids }) {
+  const last = trail.at(-1);
+  if (last?.capability !== capability) return [...trail, { capability, ids }];
+  return [...trail.slice(0, -1), { capability, ids: [...new Set([...last.ids, ...ids])] }];
+}
+
+function describe(status, { answer, trail }) {
+  if (status === "loading") return "a ligar";
+  if (status === "idle") return "pronto";
+  if (status === "confirming") return "à espera da tua decisão";
+  if (status === "stopping") return "a parar";
+  if (answer) return "a responder";
+  return trail.length ? `a usar: ${nameOf(trail.at(-1).capability).toLowerCase()}` : "a pensar";
 }

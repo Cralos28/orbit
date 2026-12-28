@@ -93,7 +93,7 @@ def recent_messages(conn, limit):
 
 
 def search_exchanges(conn, words, limit, skip):
-    """Return the (day, question, answer) that best match any of the words, oldest first.
+    """Return the (id, day, question, answer) that best match any of the words, oldest first.
 
     The `skip` newest messages are left out, because the model already sees them. So is all that
     came before the last cutoff: it may name something the user asked to forget.
@@ -115,12 +115,23 @@ def search_exchanges(conn, words, limit, skip):
     questions = list(dict.fromkeys(i if role == "user" else i - 1 for i, role in rows))[:limit]
     return [
         conn.execute(
-            "SELECT date(q.created_at, 'localtime'), q.content, a.content "
+            "SELECT q.id, date(q.created_at, 'localtime'), q.content, a.content "
             "FROM messages q JOIN messages a ON a.id = q.id + 1 WHERE q.id = ?",
             (question,),
         ).fetchone()
         for question in sorted(questions)
     ]
+
+
+def recent_exchanges(conn, limit):
+    """Return the (id, day, question) of the last exchanges after the last cutoff, oldest first."""
+    rows = conn.execute(
+        "SELECT id, date(created_at, 'localtime'), content FROM messages WHERE role = 'user' "
+        "AND id > (SELECT COALESCE(MAX(message_id), 0) FROM history_cutoffs) "
+        "ORDER BY id DESC LIMIT ?",
+        (limit,),
+    ).fetchall()
+    return rows[::-1]
 
 
 def _tasks(rows):
@@ -208,6 +219,15 @@ def completed_tasks(conn, limit=5):
     )
 
 
+def completed_today(conn):
+    return _tasks(
+        conn.execute(
+            SELECT_TASKS + "WHERE date(completed_at, 'localtime') = date('now', 'localtime') "
+            "ORDER BY completed_at, id"
+        )
+    )
+
+
 def get_task(conn, task_id):
     tasks = _tasks(conn.execute(SELECT_TASKS + "WHERE id = ?", (task_id,)))
     return tasks[0] if tasks else None
@@ -259,3 +279,12 @@ def log_action(conn, tool, arguments, result):
             "INSERT INTO actions (tool, arguments, result) VALUES (?, ?, ?)",
             (tool, arguments, result),
         )
+
+
+def logged_actions(conn, limit):
+    """Return the (tool, arguments, result, local time) logged last, newest first."""
+    return conn.execute(
+        "SELECT tool, arguments, result, strftime('%Y-%m-%d %H:%M', created_at, 'localtime') "
+        "FROM actions ORDER BY id DESC LIMIT ?",
+        (limit,),
+    ).fetchall()

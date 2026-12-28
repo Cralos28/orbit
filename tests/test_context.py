@@ -12,7 +12,7 @@ def save(conn, *questions):
 
 
 def excerpts(conn, text):
-    last = build_history(conn, text, "")[-1]
+    last = build_history(conn, text, "")[0][-1]
     return last["content"] if last["role"] == "system" else ""
 
 
@@ -43,7 +43,7 @@ def test_an_answer_brings_its_question(conn):
 
 def test_recent_messages_are_not_repeated(conn):
     save(conn, "Gosto de sopa.")
-    assert [m["role"] for m in build_history(conn, "sopa", "")] == ["user", "assistant"]
+    assert [m["role"] for m in build_history(conn, "sopa", "")[0]] == ["user", "assistant"]
 
 
 def test_forgotten_conversations_are_not_found(conn):
@@ -63,8 +63,9 @@ def test_old_messages_are_dropped_when_they_do_not_fit(conn, monkeypatch):
     monkeypatch.setattr(config, "HISTORY_LIMIT", 20)
     monkeypatch.setattr(config, "CONTEXT_TOKENS", 3000)
     save(conn, "farol " + "a" * 3000, "b" * 1000, "c")
-    history = build_history(conn, "o farol", "")
+    history, found = build_history(conn, "o farol", "")
     assert [m["content"][0] for m in history if m["role"] == "user"] == ["b", "c"]
+    assert found == [1]
     assert "farol" in history[-1]["content"]
     assert len(history[-1]["content"]) < 1000
 
