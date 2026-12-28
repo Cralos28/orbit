@@ -73,7 +73,7 @@ def choose(articles, learned):
     """Return the articles in the order to show them, each with the reason, or None.
 
     The first is the one the user should like the most and the second is the newest, so that new
-    subjects still appear. Without anything learned, the order stays the same.
+    subjects still appear.
     """
     found = [_topics_in(article) for article in articles]
     uses = Counter(topic for topics_found in found for topic in topics_found)
@@ -90,11 +90,12 @@ def choose(articles, learned):
         return sum(points.values()), reason
 
     judged = [(article, *judge(topics_found)) for article, topics_found in zip(articles, found)]
-    ranked = sorted(judged, key=lambda item: -item[1])  # Equal ones stay with the newest first.
+    ranked = sorted(judged, key=lambda item: -item[1])  # Equal ones stay in the order they came.
     if not ranked:
         return []
     favourite = ranked[0]
-    newest = next((item for item in judged if item is not favourite), None)
+    others = [item for item in judged if item is not favourite]
+    newest = max(others, key=lambda item: item[0]["published"], default=None)
     rest = [item for item in ranked if item is not favourite and item is not newest]
     return [
         {**article, "reason": reason if points > 0 else None}

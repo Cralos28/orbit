@@ -57,6 +57,12 @@ def test_the_favourite_comes_first_and_the_newest_second(conn):
     assert [item["reason"] for item in chosen] == ["agent", None, None]
 
 
+def test_the_second_is_the_newest_of_all_the_sites(conn):
+    late = {**article("Late"), "published": datetime(2026, 12, 28, 13, tzinfo=timezone.utc)}
+    chosen = taste.choose([article("First"), article("Second"), late], {})
+    assert [item["title"] for item in chosen] == ["First", "Late", "Second"]
+
+
 def test_a_disliked_topic_goes_down(conn):
     rate(conn, "Podcast", False, site="Blog")
     assert order(conn, "Podcast one", "Rust", "Go") == ["Rust", "Podcast one", "Go"]

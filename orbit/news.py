@@ -20,6 +20,8 @@ from orbit import config
 FEEDS = {
     "Inteligência artificial": {
         "The Verge": "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml",
+        "Ars Technica": "https://arstechnica.com/ai/feed/",
+        "Simon Willison": "https://simonwillison.net/atom/entries/",
     },
     "Desenvolvimento de software": {
         "InfoQ": "https://feed.infoq.com/",
@@ -27,13 +29,18 @@ FEEDS = {
     },
     "Salesforce": {
         "Salesforce Ben": "https://www.salesforceben.com/feed/",
+        "Salesforce Developers": "https://developer.salesforce.com/blogs/feed",
+        "Salesforce Admins": "https://admin.salesforce.com/feed",
     },
 }
+# Some sites mix articles in Japanese, Chinese or Korean with the English ones.
+OTHER_LANGUAGES = re.compile("[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]")
 TIMEOUT = 15
 MAX_BYTES = 3_000_000
 MAX_DAYS = 14  # Older articles are not news.
 MAX_URL = 500
 MAX_TITLE = 200
+MIN_TEXT = 150  # With less than this, the model makes up the rest.
 MAX_TEXT = 700
 OPTIONS = {"temperature": 0, "presence_penalty": 0, "num_predict": 150}
 PROMPT = """You summarise one article for a software developer, in European Portuguese (pt-PT).
@@ -130,15 +137,17 @@ def _read(content, site):
         url = fields.get("link", "").strip()
         title = _clean(fields.get("title", ""), MAX_TITLE)
         published = _date(fields.get("pubDate") or fields.get("published") or fields.get("updated"))
-        if not title or not published or not _is_web(url):
+        if not title or not published or not _is_web(url) or OTHER_LANGUAGES.search(title):
             continue
-        text = fields.get("description") or fields.get("summary") or fields.get("content") or ""
+        names = ("description", "summary", "content", "encoded")
+        texts = [_clean(fields.get(name, ""), MAX_TEXT) for name in names]
+        text = next((text for text in texts if len(text) >= MIN_TEXT), max(texts, key=len))
         articles.append(
             {
                 "site": site,
                 "title": title,
                 "url": url,
-                "text": _clean(text, MAX_TEXT),
+                "text": text,
                 "published": published,
             }
         )

@@ -14,7 +14,7 @@ def article(area, number):
         "title": f"{area} {number}",
         "url": f"https://site.pt/{AREAS.index(area)}/{number}",
         "text": "Text",
-        "published": datetime.now(timezone.utc),
+        "published": datetime.now(timezone.utc) - timedelta(hours=number),
     }
 
 
@@ -72,7 +72,7 @@ def test_what_the_user_likes_comes_first(path, monkeypatch):
     conn = db.connect(path)
     with conn:
         conn.execute("UPDATE news SET day = date('now', '-2 days')")
-        conn.execute("UPDATE news SET title = 'Kotlin' WHERE id = 1")
+        conn.execute("UPDATE news SET title = 'Kotlin', site = 'Old' WHERE id = 1")
     db.rate_news(conn, 1, True)
     conn.close()
     found = news.find

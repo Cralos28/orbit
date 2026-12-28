@@ -141,18 +141,28 @@ v1.0.0 is released: chat, tasks, reminders, memories, confirmations, web page an
 5. ~~**Several requests in one message**~~ (done). `qwen3.5:4b`: 16/18 on the hard sentences, 12/18 before.
    The other 59 stay at 57 (median 6.2 s). Asking the model for a list of steps first was tried and dropped: it
    was much slower and completed the wrong tasks.
-6. ~~**Morning summary**~~ (done): the tasks of the day and news from four sites. Six news take about 30 s.
+6. ~~**Morning summary**~~ (done): the tasks of the day and news from a few sites. Six news take about 30 s.
 7. **Learning from use**: Orbit gets better for Carlos the more he uses it. He marks news and emails as relevant or
    not and corrects mistakes; the code saves that, and uses it to choose and sort. Orbit may suggest a memory
    when it sees a habit, but saves it only if he agrees. The model itself does not change. Whatever was learned
    can be seen and deleted.
-   1. ~~Choose the news by his taste, and show and forget what was learned~~ (done). With 115 real articles and six
-      invented tastes, the first news was right 42 times in 72, and 21 without learning. With the real sites it helps
-      little in AI and Salesforce: each has one site, with about 10 articles.
-   2. Suggest memories
-8. **Email**, read only: sort new emails by type and importance, show the most relevant ones in the morning
-   summary and suggest next steps, such as a task or a draft reply. Everything runs on the local model. Emails are
-   written by strangers, like web pages: their text must never cause an action. Orbit never sends or deletes.
+   1. ~~Choose the news by his taste, and show and forget what was learned~~ (done). Measured with 90 real articles and
+      seven invented tastes: after 30 marks the first news pleases 69% of the times, and a random one 28%. More sites
+      did not make it more accurate, but leave more to choose from.
+   2. **Suggest memories**: when a message says something lasting about Carlos, Orbit asks if it should remember it.
+      He always decides, and a refused suggestion is not repeated. First test with made-up sentences and `qwen3.5:4b`:
+      a closed question found 5 of 9 facts, with 2 mistakes in 14 other sentences.
+8. **Better tasks**: tasks that repeat ("todas as segundas") and changing the date of a task.
+9. **Calendar** in the morning summary, read only, through the private link of the calendar.
+10. **Email**, read only: sort new emails by type (action, decision, information, social) and importance, show the most
+    relevant ones in the morning summary and suggest next steps, such as a task or a draft reply. Open the mailbox as
+    read only and look only at unread emails of the last 24 hours. Carlos can say "never suggest this". Everything runs
+    on the local model. Emails are written by strangers, like web pages: their text must never cause an action. Orbit
+    never sends or deletes. Outlook and Hotmail need OAuth2: Microsoft no longer accepts app passwords.
+11. **Search by meaning**, so that "oficina" finds "mecânico". It needs one more model, so measure first.
+
+Steps 8 to 11 come from comparing Orbit with OpenJarvis on 2026-12-28. Not to copy from it: its web server confirms
+actions by itself, and its email agent lets the model decide which actions need no approval.
 
 **v3**:
 

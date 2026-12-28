@@ -9,6 +9,14 @@ NOW = datetime(2026, 12, 28, 9, 0)
 SOFTWARE = "Desenvolvimento de software"
 
 
+# Not the real list, so that the tests do not depend on the sites chosen.
+FEEDS = {
+    SOFTWARE: {"InfoQ": "https://infoq", "The New Stack": "https://thenewstack"},
+    "Salesforce": {"Salesforce Ben": "https://salesforceben"},
+    "Inteligência artificial": {"The Verge": "https://theverge"},
+}
+
+
 def rss(*items):
     entries = "".join(
         f"<item><title>{title}</title><link>{url}</link><pubDate>{date}</pubDate>"
@@ -31,6 +39,7 @@ def feeds(monkeypatch, **by_site):
                 return content
         raise AssertionError(address)
 
+    monkeypatch.setattr(news, "FEEDS", FEEDS)
     monkeypatch.setattr(news, "_get", get)
 
 
@@ -50,6 +59,23 @@ def test_newest_first_and_sites_take_turns(monkeypatch):
 def test_leaves_out_what_was_seen_and_what_is_old(monkeypatch):
     feeds(monkeypatch, salesforceben=rss(article("new", 27), article("seen", 26), article("old", 1)))
     assert titles("Salesforce", ["https://site.pt/seen"]) == ["new"]
+
+
+def test_leaves_out_articles_in_other_alphabets(monkeypatch):
+    feeds(monkeypatch, salesforceben=rss(article("日本語のプロンプト", 27), article("Olá, ação", 26)))
+    assert titles("Salesforce") == ["Olá, ação"]
+
+
+def test_a_short_description_gives_way_to_the_whole_text(monkeypatch):
+    def text_of(description):
+        content = rss(article("a", 27, description)).replace(
+            b"</item>", b"<encoded>" + b"whole " * 50 + b"</encoded></item>"
+        )
+        feeds(monkeypatch, salesforceben=content)
+        return news.find("Salesforce", set(), NOW)[0]["text"]
+
+    assert text_of("short").startswith("whole whole")
+    assert text_of("long " * 40).startswith("long long")
 
 
 def test_one_site_down_is_not_a_problem_but_all_are(monkeypatch):

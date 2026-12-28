@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 import web
-from orbit import config, db
+from orbit import config, db, news
 
 
 CARD = {"label": "Tarefa criada", "text": "Luz", "due_date": "2027-01-01", "due_time": None}
@@ -337,7 +337,8 @@ def test_news_are_read_and_rated(site, monkeypatch):
     assert {"kind": "news", "id": 1, "label": "Title"} in state["network"]["points"]
 
 
-def test_learned_topics_are_shown_and_forgotten(site):
+def test_learned_topics_are_shown_and_forgotten(site, monkeypatch):
+    monkeypatch.setattr(news, "FEEDS", {"Salesforce": {"Site": ""}})
     conn = db.connect(site.path)
     article = {
         "site": "Site",
