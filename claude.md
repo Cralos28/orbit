@@ -40,6 +40,10 @@ Both show a card written by the code, because the model may repeat the numbers w
 Web search goes through SearXNG, in Docker on this computer, only if `SEARXNG_URL` is in `.env`. The card shows
 the words searched for and the sources. After a search the model can only reply: a page may hold orders for it.
 
+In messages with several requests, the code makes some steps wait once: a search until the rest is done, a task
+with a condition ("se chover") until the condition is checked, and a deletion when the user says something is
+already done. The model picks tasks and memories by name, because it mixed up their numbers.
+
 ## Commands (PowerShell)
 
 - Activate the environment: `.venv\Scripts\activate`
@@ -50,7 +54,8 @@ the words searched for and the sources. After a search the model can only reply:
 - Web page only: `python web.py` (http://localhost:8000)
 - Terminal: `python main.py`
 - Tests: `python -m pytest`
-- Evaluate models with the real Ollama: `python -m evals.run qwen3.5:9b qwen3.5:4b` (minutes per model)
+- Evaluate models with the real Ollama: `python -m evals.run qwen3.5:9b qwen3.5:4b` (minutes per model).
+  Only one group: `python -m evals.run --group hard`
 
 ## Structure
 
@@ -82,7 +87,7 @@ the words searched for and the sources. After a search the model can only reply:
 - `orbit/prompt.py`: system prompt. The code, not the model, tells the user what was deleted. Deleting a
   memory removes its text from the log and stops sending earlier messages to the model
 - `tests/`: tests, using a fake model
-- `evals/`: 59 sentences with the right outcome, run on the real model at a fixed date with made-up weather
+- `evals/`: 77 sentences with the right outcome, run on the real model at a fixed date with made-up weather
   and web pages. Run it before and
   after changing the prompt, the tools or the model. Never copy its sentences into the prompt
 
@@ -116,7 +121,9 @@ v1.0.0 is released: chat, tasks, reminders, memories, confirmations, web page an
    1. ~~Calculator and weather~~ (done). `qwen3.5:4b`: 53/55 (median 5.8 s)
    2. ~~Web search, with SearXNG~~ (done). `qwen3.5:4b`: 57/59 (median 6.7 s)
 4. ~~**New page**: an assistant with a network of what it knows, instead of a chat.~~ (done)
-5. **Think before answering**: split hard requests into steps, keep simple ones fast.
+5. ~~**Several requests in one message**~~ (done). `qwen3.5:4b`: 16/18 on the hard sentences, 12/18 before.
+   The other 59 stay at 57 (median 6.2 s). Asking the model for a list of steps first was tried and dropped: it
+   was much slower and completed the wrong tasks.
 6. **Morning summary**: today's tasks, late ones and the weather, without being asked. The page already greets
    with the tasks of the day.
 

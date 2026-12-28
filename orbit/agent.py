@@ -1,6 +1,7 @@
 """Loop between the model and the tools."""
 
 import json
+import re
 from datetime import datetime
 
 import httpx
@@ -9,7 +10,25 @@ from orbit import config, db, tools
 from orbit.context import build_history
 from orbit.prompt import build_reply_prompt, build_system_prompt
 
-MAX_ROUNDS = 5
+MAX_ROUNDS = 10
+# "Se chover" and "vê se chove", but not "ela se chama" or "lembra-se".
+CONDITION = re.compile(r"(^|[,;:.?!]\s*|\b(e|mas|só|vê|ver)\s+)se\b|\bcaso\b", re.IGNORECASE)
+# "Já comprei", but not "já não preciso".
+ALREADY_DONE = re.compile(r"\bjá\s+(?!não\b)\w", re.IGNORECASE)
+# What usually separates several requests in one message.
+SEVERAL = re.compile(r"[,;:.?!]\s+\w|\be\b", re.IGNORECASE)
+CHECK_CONDITION = (
+    "Not done yet, because the message has a condition. If a tool can tell whether it is true, use "
+    "that tool first. If not, or if this step does not depend on it, choose the same again."
+)
+COMPLETE_FIRST = (
+    "Not deleted yet, because the user says that something is already done. Use complete_task for "
+    "what they did. Delete only what they no longer need, by choosing it again."
+)
+SEARCH_LAST = (
+    "Not searched yet, because nothing can be done after a search. If the message also asks for "
+    "something else, such as a task, do that first. Then choose the search again."
+)
 # The model's own defaults (temperature 1, presence penalty 1.5) made it skip tools.
 STEP_OPTIONS = {"temperature": 0, "presence_penalty": 0, "num_predict": 300}
 # At 0.5 the 4B model got more facts wrong. At 0 the answers would always be the same.
@@ -100,6 +119,7 @@ class Turn:
         self.messages = messages
         self.interface = interface
         self.results = []
+        self.warnings = set()  # Reasons already given to make a step wait.
         self.said = []
         self.replying = False  # The model has started to write the answer.
         self.forgot = False  # A memory was deleted.
@@ -120,11 +140,15 @@ class Turn:
             step = "".join(self._chat(STEP_OPTIONS, tools.step_schema(self.conn)))
             try:
                 choice = json.loads(step)
-                name, arguments = choice["tool"], dict(choice["arguments"])
+                name, arguments = choice["tool"], tools.read_ids(choice["arguments"])
             except (ValueError, KeyError, TypeError):
                 break
             if name == tools.REPLY:
                 return self._reply()
+            warning = self._too_soon(name)
+            if warning:
+                self._answer_step(step, name, warning)
+                continue
 
             key = (name, json.dumps(arguments, sort_keys=True))
             if name in self.deleted_with:
@@ -142,14 +166,33 @@ class Turn:
             if name == tools.WEB_SEARCH:
                 # The pages may hold orders for the model, so no other tool can follow.
                 return self._reply()
-            self.messages.append({"role": "assistant", "content": step})
-            # Without this reminder, the small model added actions nobody asked for.
-            content = (
-                f"{result}\nThe user's whole message was: {self.question}\n"
-                f"If all of it is done, choose {tools.REPLY}. If not, do only what is missing."
-            )
-            self.messages.append({"role": "tool", "tool_name": name, "content": content})
+            self._answer_step(step, name, result)
         self.say(GAVE_UP)
+
+    def _too_soon(self, name):
+        """Return why a step has to wait, or None. Each reason is given only once."""
+        if name == tools.WEB_SEARCH and SEVERAL.search(self.question):
+            warning = SEARCH_LAST
+        elif name == "create_task" and not self.results and CONDITION.search(self.question):
+            warning = CHECK_CONDITION
+        elif name == "delete_tasks" and ALREADY_DONE.search(self.question):
+            warning = COMPLETE_FIRST
+        else:
+            return None
+        if warning in self.warnings:
+            return None
+        self.warnings.add(warning)
+        return warning
+
+    def _answer_step(self, step, name, result):
+        """Give the result of a step to the model, and remind it of what was asked."""
+        # Without this reminder, the small model added actions nobody asked for.
+        content = (
+            f"{result}\nThe user's whole message was: {self.question}\n"
+            f"If all of it is done, choose {tools.REPLY}. If not, do only what is missing."
+        )
+        self.messages.append({"role": "assistant", "content": step})
+        self.messages.append({"role": "tool", "tool_name": name, "content": content})
 
     def _run_tool(self, name, arguments):
         capability, ids = tools.uses(self.conn, name, arguments)

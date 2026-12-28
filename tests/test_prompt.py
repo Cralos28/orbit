@@ -13,9 +13,9 @@ def test_prompt_has_today_and_next_friday_across_new_year():
 
 def test_prompt_includes_memories_and_tasks():
     prompt = build_system_prompt(
-        datetime(2026, 12, 27, 18, 5), "id 1: É alérgico a amendoim", "id 2: Luz", "id 3: Gás"
+        datetime(2026, 12, 27, 18, 5), "É alérgico a amendoim (id 1)", "Luz (id 2)", "Gás (id 3)"
     )
-    for text in ("id 1: É alérgico a amendoim", "id 2: Luz", "id 3: Gás"):
+    for text in ("É alérgico a amendoim (id 1)", "Luz (id 2)", "Gás (id 3)"):
         assert text in prompt
 
 

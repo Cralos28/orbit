@@ -83,11 +83,11 @@ When asked for the next step, answer in JSON. Examples:
 - "Lembra-me às 6 da manhã de regar a horta" -> {{"tool": "create_task", "arguments": {{"title": "Regar a horta", "due_date": null, "due_time": "06:00", "in_minutes": null}}}}
 - "Daqui a hora e meia tenho de ir buscar o Rui" -> {{"tool": "create_task", "arguments": {{"title": "Ir buscar o Rui", "due_date": null, "due_time": null, "in_minutes": 90}}}}
 - "Fica a saber que sou vegetariano" -> {{"tool": "save_memory", "arguments": {{"content": "É vegetariano"}}}}
-- "O carro está lavado", with the open task "id 47: Lavar o carro" -> {{"tool": "complete_task", "arguments": {{"task_id": 47}}}}
+- "O carro está lavado", with the open task "Lavar o carro (id 47)" -> {{"tool": "complete_task", "arguments": {{"task_id": "Lavar o carro (id 47)"}}}}
 - "O carro está lavado", with no open task about the car -> {{"tool": "{tools.REPLY}", "arguments": {{}}}}
-- "Esquece o carro, já não é preciso", with "id 47: Lavar o carro" -> {{"tool": "delete_tasks", "arguments": {{"task_ids": [47]}}}}
+- "Esquece o carro, já não é preciso", with "Lavar o carro (id 47)" -> {{"tool": "delete_tasks", "arguments": {{"task_ids": ["Lavar o carro (id 47)"]}}}}
 - "Esquece o carro, já não é preciso", with no task about the car -> {{"tool": "{tools.REPLY}", "arguments": {{}}}}
-- "Esquece que sou vegetariano", with "id 52: É vegetariano" -> {{"tool": "delete_memories", "arguments": {{"memory_ids": [52]}}}}
+- "Esquece que sou vegetariano", with "É vegetariano (id 52)" -> {{"tool": "delete_memories", "arguments": {{"memory_ids": ["É vegetariano (id 52)"]}}}}
 - "Esquece que sou vegetariano", with no saved fact about that -> {{"tool": "{tools.REPLY}", "arguments": {{}}}}
 - "São 3 camisolas a 19,90, quanto dá?" -> {{"tool": "calculate", "arguments": {{"expression": "3*19.90"}}}}
 {weather}{web}- "Que dia cansativo" -> {{"tool": "{tools.REPLY}", "arguments": {{}}}}

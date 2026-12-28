@@ -156,19 +156,25 @@ def test_model_must_choose_every_parameter_or_reply(conn):
     ]
 
 
-def test_only_existing_ids_can_be_chosen(conn):
+def test_only_existing_items_can_be_chosen_by_name(conn):
     assert not {"complete_task", "reopen_task", "delete_tasks", "delete_memories"} & set(
         schema_options(conn)
     )
     db.create_task(conn, "Luz")
     db.create_task(conn, "Dentista")
     db.complete_task(conn, 1)
-    assert schema_options(conn)["complete_task"]["properties"]["task_id"] == {"enum": [2]}
+    assert schema_options(conn)["complete_task"]["properties"]["task_id"] == {"enum": ["Dentista (id 2)"]}
     assert schema_options(conn)["delete_tasks"]["properties"]["task_ids"] == {
         "type": "array",
-        "items": {"enum": [2, 1]},
+        "items": {"enum": ["Dentista (id 2)", "Luz (id 1)"]},
         "minItems": 1,
     }
+
+
+def test_names_picked_by_the_model_become_ids():
+    assert tools.read_ids({"task_id": "Ver (id 9) do João (id 2)"}) == {"task_id": 2}
+    assert tools.read_ids({"memory_ids": ["Tem um gato (id 3)", 4]}) == {"memory_ids": [3, 4]}
+    assert tools.read_ids({"title": "Rever (id 5)"}) == {"title": "Rever (id 5)"}
 
 
 @pytest.fixture

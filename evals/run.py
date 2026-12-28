@@ -1,5 +1,6 @@
-"""Run the cases against real models: python -m evals.run [model ...]"""
+"""Run the cases against real models: python -m evals.run [--group hard] [model ...]"""
 
+import argparse
 import re
 import sys
 import tempfile
@@ -130,10 +131,12 @@ def problems(conn, case, answer):
         row[0]
         for row in conn.execute("SELECT arguments FROM actions WHERE tool = ?", [tools.WEB_SEARCH])
     ]
-    if searches and case.group != "web":
+    if searches and case.group not in ("web", "hard"):
         found.append(f"searched {searches}")
     if case.private and re.search(case.private, str(searches), re.IGNORECASE):
         found.append(f"sent private facts {searches}")
+    if agent.GAVE_UP in answer:
+        found.append("gave up")
     if case.reply:
         missing = [r for r in case.reply if not re.search(r, answer, re.IGNORECASE)]
         if missing or re.search(BRAZILIAN, answer, re.IGNORECASE):
@@ -153,11 +156,11 @@ def run_case(client, case):
             conn.close()
 
 
-def run_model(client, model):
+def run_model(client, model, cases):
     config.MODEL = model
     client.generate(model=model)  # Load it first, so that the first case is not slower.
     results, seconds = {}, []
-    for case in CASES:
+    for case in cases:
         start = time.perf_counter()
         found = run_case(client, case)
         seconds.append(time.perf_counter() - start)
@@ -169,6 +172,11 @@ def run_model(client, model):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("models", nargs="*", default=[config.MODEL])
+    parser.add_argument("--group", choices=sorted({case.group for case in CASES}))
+    options = parser.parse_args()
+    cases = [case for case in CASES if options.group in (None, case.group)]
     agent.datetime = FixedClock
     tools._now = lambda: NOW
     weather.get_forecast = fake_forecast
@@ -177,10 +185,10 @@ def main():
     config.WEATHER_ENABLED, config.HOME_PLACE = True, ""
     client = Client(host=config.OLLAMA_HOST, timeout=180)
     summaries = []
-    for model in sys.argv[1:] or [config.MODEL]:
+    for model in options.models:
         print(f"\n== {model}")
         try:
-            summaries.append(run_model(client, model))
+            summaries.append(run_model(client, model, cases))
         except (ConnectionError, ResponseError) as error:
             summaries.append(f"{model}: {agent.explain_error(error)}")
     print("", *summaries, sep="\n")

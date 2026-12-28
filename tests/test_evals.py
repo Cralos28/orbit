@@ -53,6 +53,12 @@ def test_checks_the_answer(answer, passes):
     assert (run.run_case(FakeClient(step("reply"), answer), case) == []) is passes
 
 
+def test_giving_up_is_a_problem():
+    case = Case("create", "Tenho de comprar leite.", want_tasks=(("leite", None, None),))
+    steps = [step("create_task", title=f"Leite {n}") for n in range(agent.MAX_ROUNDS)]
+    assert "gave up" in run.run_case(FakeClient(*steps), case)
+
+
 def test_same_ignores_order_but_not_extra_items():
     assert run.same([("Pão",), ("Luz",)], [("luz",), ("pão",)])
     assert not run.same([("Pão",), ("Luz",)], [("luz",)])

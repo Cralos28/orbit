@@ -1,6 +1,7 @@
 """Actions the model can ask for. The code validates and runs them."""
 
 import json
+import re
 from datetime import datetime, timedelta
 
 from orbit import config, db, search, weather
@@ -11,6 +12,7 @@ from orbit.dates import DAY_PATTERN, NEAR_DAYS, WEEKDAYS, describe_day, find_day
 REPLY = "reply"
 # After it, the model can only reply: a web page must not be able to cause actions.
 WEB_SEARCH = "web_search"
+MAX_NAME = 60  # Letters that the model writes to pick an item.
 NO_TASKS = "There are no open tasks."
 MAX_MINUTES = 7 * 24 * 60
 # Start of the result of a deletion. In Portuguese because the user sees it as it is.
@@ -20,6 +22,29 @@ DECLINED = "The user answered no to the confirmation. Nothing was deleted."
 
 class ToolError(Exception):
     """A problem the model can read and correct."""
+
+
+def _name(item_id, text, limit=None):
+    """How an item is shown to the model, which picks it by this name.
+
+    The text comes first: when the model had to write the number first, it mixed up the items.
+    """
+    return f"{' '.join(text.split())[:limit]} (id {item_id})"
+
+
+def read_ids(arguments):
+    """Turn the names picked by the model back into ids."""
+
+    def read(value):
+        if isinstance(value, list):
+            return [read(item) for item in value]
+        found = re.search(r"\(id (\d+)\)$", value) if isinstance(value, str) else None
+        return int(found[1]) if found else value
+
+    return {
+        name: read(value) if name in ("task_id", "task_ids", "memory_ids") else value
+        for name, value in dict(arguments).items()
+    }
 
 
 def _required_text(value, name):
@@ -89,7 +114,7 @@ def _format_tasks(tasks):
     lines = []
     for task in tasks:
         due = " ".join(filter(None, (task["due_date"], task["due_time"]))) or "none"
-        lines.append(f"id {task['id']}: {task['title']}. Due: {due}.")
+        lines.append(f"{_name(task['id'], task['title'])}. Due: {due}.")
     return "\n".join(lines)
 
 
@@ -117,7 +142,7 @@ def save_memory(conn, content):
 
 def list_memories(conn):
     return (
-        "\n".join(f"id {m['id']}: {m['content']}" for m in db.list_memories(conn))
+        "\n".join(_name(m["id"], m["content"]) for m in db.list_memories(conn))
         or "There are no memories."
     )
 
@@ -247,7 +272,7 @@ TOOLS = {
     "list_tasks": {
         "capability": "tasks",
         "function": list_tasks,
-        "description": "List the open tasks with their ids and due dates.",
+        "description": "List the open tasks with their due dates.",
         "parameters": {},
         "required": [],
         "confirmation": None,
@@ -257,7 +282,7 @@ TOOLS = {
         "function": complete_task,
         "description": "Mark one task as done, only when the user says they did it.",
         "parameters": {
-            "task_id": {"type": "integer", "description": "Id of the open task."},
+            "task_id": {"type": "integer", "description": "The open task, exactly as listed."},
         },
         "required": ["task_id"],
         "confirmation": None,
@@ -288,7 +313,7 @@ TOOLS = {
         "function": reopen_task,
         "description": "Undo a completed task, when it was marked as done by mistake.",
         "parameters": {
-            "task_id": {"type": "integer", "description": "Id of the completed task."},
+            "task_id": {"type": "integer", "description": "The completed task, exactly as listed."},
         },
         "required": ["task_id"],
         "confirmation": None,
@@ -301,7 +326,7 @@ TOOLS = {
             "task_ids": {
                 "type": "array",
                 "items": {"type": "integer"},
-                "description": "Ids of all the tasks to delete, in one call.",
+                "description": "All the tasks to delete, exactly as listed, in one call.",
             },
         },
         "required": ["task_ids"],
@@ -315,7 +340,7 @@ TOOLS = {
             "memory_ids": {
                 "type": "array",
                 "items": {"type": "integer"},
-                "description": "Ids of all the memories to delete, in one call.",
+                "description": "All the memories to delete, exactly as listed, in one call.",
             },
         },
         "required": ["memory_ids"],
@@ -416,24 +441,25 @@ def step_schema(conn):
     """JSON schema that makes the model pick one tool, or `reply` when it is done.
 
     Every parameter is required, so the model has to decide on optional ones (null).
-    Only ids that exist can be chosen; tools with nothing to act on are left out.
+    Only items that exist can be chosen, by name; tools with nothing to act on are left out.
     """
-    open_ids = [task["id"] for task in db.open_tasks(conn)]
-    completed_ids = [task["id"] for task in db.completed_tasks(conn)]
-    memory_ids = [memory["id"] for memory in db.list_memories(conn)]
-    valid_ids = {
-        "complete_task": open_ids,
-        "reopen_task": completed_ids,
-        "delete_tasks": open_ids + completed_ids,
-        "delete_memories": memory_ids,
+    open_tasks = [_name(task["id"], task["title"], MAX_NAME) for task in db.open_tasks(conn)]
+    completed = [_name(task["id"], task["title"], MAX_NAME) for task in db.completed_tasks(conn)]
+    valid_names = {
+        "complete_task": open_tasks,
+        "reopen_task": completed,
+        "delete_tasks": open_tasks + completed,
+        "delete_memories": [
+            _name(m["id"], m["content"], MAX_NAME) for m in db.list_memories(conn)
+        ],
     }
     parameters = {name: tool["parameters"] for name, tool in available().items()}
-    for name, ids in valid_ids.items():
-        if not ids:
+    for name, names in valid_names.items():
+        if not names:
             del parameters[name]
             continue
         [parameter] = parameters[name]
-        schema = {"enum": ids}
+        schema = {"enum": names}
         if parameters[name][parameter]["type"] == "array":
             schema = {"type": "array", "items": schema, "minItems": 1}
         parameters[name] = {parameter: schema}

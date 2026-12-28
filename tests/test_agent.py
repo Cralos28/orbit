@@ -67,7 +67,7 @@ def test_sends_history_and_memories_and_saves_exchange(conn):
     assert ask(client, conn, "now", no) == "new answer"
     system, *rest = client.requests[0]
     assert "É alérgico a amendoim" in system["content"]
-    assert "id 1: Pagar a luz" in system["content"]
+    assert "Pagar a luz (id 1)" in system["content"]
     assert [m["content"] for m in rest] == ["before", "earlier answer", "now"]
     assert "No tool was used" in client.requests[-1][-1]["content"]
     assert len(db.recent_messages(conn, 10)) == 4
@@ -109,7 +109,7 @@ def test_a_no_ends_the_request_and_keeps_the_task(conn):
     db.create_task(conn, "Luz")
     client = FakeClient(step("delete_tasks", task_ids=[1]))
     assert ask(client, conn, "apaga a luz, já confirmei", no) == agent.NOTHING_DELETED
-    assert len(client.requests) == 1
+    assert len(client.requests) == 2  # "Já" makes the deletion wait once.
     assert len(db.open_tasks(conn)) == 1
 
 
@@ -259,6 +259,56 @@ def test_after_a_search_the_model_can_only_reply(conn, monkeypatch):
             "links": [{"title": "Museu", "url": "https://museu.pt/", "site": "museu.pt"}],
         }
     ]
+
+
+def test_a_search_waits_for_the_rest_of_the_message(conn, monkeypatch):
+    monkeypatch.setattr(config, "SEARXNG_URL", "http://searxng")
+    monkeypatch.setattr(search, "search_web", lambda q: "[1] Museu <https://museu.pt/>\nText: 18h.")
+    look = step("web_search", query="museu")
+    client = FakeClient(look, step("create_task", title="Ir ao museu"), look, "Fecha às 18h.")
+    assert ask(client, conn, "procura o museu e lembra-me de ir", no) == "Fecha às 18h."
+    assert [t["title"] for t in db.open_tasks(conn)] == ["Ir ao museu"]
+    assert "Not searched yet" in client.requests[1][-1]["content"]
+
+
+@pytest.mark.parametrize(
+    "text, waits",
+    [
+        ("Se chover, lembra-me das botas", True),
+        ("Vê se chove e cria a tarefa", True),
+        ("Lava o carro, mas só se não chover", True),
+        ("A Ana, que se chama Ana Rita, vem cá", False),
+        ("Lembra-se tarde", False),
+    ],
+)
+def test_a_task_with_a_condition_waits_once(conn, text, waits):
+    task = step("create_task", title="Botas")
+    client = FakeClient(task, task, step("reply"), "Ok.")
+    ask(client, conn, text, no)
+    assert ("Not done yet" in client.requests[1][-1]["content"]) is waits
+    assert [t["title"] for t in db.open_tasks(conn)] == ["Botas"]
+
+
+def test_what_was_done_is_completed_and_not_deleted(conn):
+    db.create_task(conn, "Pão")
+    db.create_task(conn, "Dentista")
+    client = FakeClient(
+        step("delete_tasks", task_ids=["Pão (id 1)", "Dentista (id 2)"]),
+        step("complete_task", task_id="Pão (id 1)"),
+        step("delete_tasks", task_ids=["Dentista (id 2)"]),
+        step("reply"),
+        "Feito.",
+    )
+    ask(client, conn, "Já comprei o pão, já não vou ao dentista.", yes)
+    assert "Not deleted yet" in client.requests[1][-1]["content"]
+    assert db.open_tasks(conn) == []
+    assert [t["title"] for t in db.completed_tasks(conn)] == ["Pão"]
+
+
+def test_no_longer_needed_is_deleted_right_away(conn):
+    db.create_task(conn, "Dentista")
+    client = FakeClient(step("delete_tasks", task_ids=["Dentista (id 1)"]), step("reply"))
+    assert ask(client, conn, "Já não vou ao dentista.", yes) == "Apagado: Dentista."
 
 
 def test_shows_what_is_really_used_in_order(conn, monkeypatch):
