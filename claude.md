@@ -40,6 +40,11 @@ Both show a card written by the code, because the model may repeat the numbers w
 Web search goes through SearXNG, in Docker on this computer, only if `SEARXNG_URL` is in `.env`. The card shows
 the words searched for and the sources. After a search the model can only reply: a page may hold orders for it.
 
+The first time the page opens each day, from 6:00, it shows the summary of the day: the tasks of today, the late
+ones and, only if `NEWS_ENABLED=true` in `.env`, two news for each area (AI, software development, Salesforce).
+They come from RSS feeds and the model summarises them one at a time, in the background; the user's requests go
+first. The user can mark each one as interesting or not. This is saved but not used yet.
+
 In messages with several requests, the code makes some steps wait once: a search until the rest is done, a task
 with a condition ("se chover") until the condition is checked, and a deletion when the user says something is
 already done. The model picks tasks and memories by name, because it mixed up their numbers.
@@ -75,6 +80,8 @@ already done. The model picks tasks and memories by name, because it mixed up th
 - `orbit/network.py`: the points of the network, and the links between those that share words or were
   said one after the other
 - `orbit/summary.py`: the greeting and the list of what Orbit did, written by the code
+- `orbit/news.py`: the sites of each area, reading their feeds and summarising one article
+- `orbit/brief.py`: prepares the news of the day in the background
 - `orbit/calculator.py`: sums, without ever running Python code
 - `orbit/search.py`: web search, asking SearXNG
 - `infra/`: starting everything, Docker and the settings of the services. See `infra/README.md`
@@ -124,8 +131,14 @@ v1.0.0 is released: chat, tasks, reminders, memories, confirmations, web page an
 5. ~~**Several requests in one message**~~ (done). `qwen3.5:4b`: 16/18 on the hard sentences, 12/18 before.
    The other 59 stay at 57 (median 6.2 s). Asking the model for a list of steps first was tried and dropped: it
    was much slower and completed the wrong tasks.
-6. **Morning summary**: today's tasks, late ones and the weather, without being asked. The page already greets
-   with the tasks of the day.
+6. ~~**Morning summary**~~ (done): the tasks of the day and news from four sites. Six news take about 30 s.
+7. **Learning from use**: Orbit gets better for Carlos the more he uses it. He marks news and emails as relevant or
+   not and corrects mistakes; the code saves that, and uses it to choose and sort. Orbit may suggest a memory
+   when it sees a habit, but saves it only if he agrees. The model itself does not change. Whatever was learned
+   can be seen and deleted.
+8. **Email**, read only: sort new emails by type and importance, show the most relevant ones in the morning
+   summary and suggest next steps, such as a task or a draft reply. Everything runs on the local model. Emails are
+   written by strangers, like web pages: their text must never cause an action. Orbit never sends or deletes.
 
 **v3**:
 

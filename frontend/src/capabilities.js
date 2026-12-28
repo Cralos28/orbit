@@ -6,6 +6,7 @@ const NAMES = {
   weather: "Meteorologia",
   sums: "Contas",
   web: "Pesquisa",
+  news: "Notícias",
 };
 // These save nothing in the database, so each one is a point itself, with the id 0.
 const TOOLS = ["weather", "sums", "web"];

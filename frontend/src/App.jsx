@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import Alerts from "./Alerts.jsx";
 import { request, stream } from "./api.js";
@@ -6,10 +6,12 @@ import { nameOf } from "./capabilities.js";
 import Caption from "./Caption.jsx";
 import Conversation from "./Conversation.jsx";
 import Network from "./Network.jsx";
-import { Done, Today } from "./Panels.jsx";
+import { Done, Today, dayOf } from "./Panels.jsx";
 import useAlerts from "./useAlerts.js";
 
 const HEALTH_INTERVAL = 30_000;
+const BRIEF_INTERVAL = 2_000;
+const BRIEF_HOUR = 6; // The summary of the day is not shown before this.
 const EMPTY = {
   greeting: "",
   tasks: [],
@@ -19,13 +21,23 @@ const EMPTY = {
   network: { points: [], links: [] },
   capabilities: [],
 };
-const NOTHING = { question: "", answer: "", cards: [], trail: [], error: false };
+const NOTHING = { question: "", answer: "", cards: [], trail: [], error: false, summary: false };
+const NO_NEWS = { news: [], working: false, notes: [] };
 
-function savedTheme() {
+// Private windows may refuse to save things. The page still works.
+function recall(name) {
   try {
-    return localStorage.getItem("theme") === "light" ? "light" : "dark";
+    return localStorage.getItem(name);
   } catch {
-    return "dark";
+    return null;
+  }
+}
+
+function remember(name, value) {
+  try {
+    localStorage.setItem(name, value);
+  } catch {
+    // Nothing else to do.
   }
 }
 
@@ -37,7 +49,8 @@ export default function App() {
   // loading, idle, thinking, stopping or confirming
   const [status, setStatus] = useState("loading");
   const [health, setHealth] = useState({ model: "", problem: null });
-  const [theme, setTheme] = useState(savedTheme);
+  const [theme, setTheme] = useState(() => (recall("theme") === "light" ? "light" : "dark"));
+  const [brief, setBrief] = useState(NO_NEWS); // The news of the day.
   const [text, setText] = useState("");
   const [talking, setTalking] = useState(false); // The conversation is open.
   const [now, setNow] = useState(() => new Date());
@@ -83,16 +96,62 @@ export default function App() {
   // Before the other effects, because the network reads its colours from the page.
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
-    try {
-      localStorage.setItem("theme", theme);
-    } catch {
-      // Private windows may refuse to save it. The theme still works.
-    }
+    remember("theme", theme);
   }, [theme]);
 
   useEffect(() => {
     if (status === "idle") input.current.focus();
   }, [status]);
+
+  const showSummary = useCallback(async () => {
+    setTurn({ ...NOTHING, summary: true });
+    const [state, result] = await Promise.all([loadState(), request("/api/brief", {})]);
+    if (!result.error) setBrief(result);
+    // A request made meanwhile takes the place of the summary.
+    setTurn((current) =>
+      current.summary
+        ? { ...current, answer: state.error ?? state.greeting, error: Boolean(state.error) }
+        : current
+    );
+  }, [loadState]);
+
+  // Show the summary the first time each day, also when the page was left open during the night.
+  const today = now.getHours() >= BRIEF_HOUR ? dayOf(now) : null;
+  useEffect(() => {
+    if (status !== "idle" || !today || recall("summary") === today) return;
+    remember("summary", today);
+    showSummary();
+  }, [status, today, showSummary]);
+
+  useEffect(() => {
+    if (!brief.working) return;
+    const timer = setInterval(async () => {
+      const result = await request("/api/brief");
+      if (!result.error) setBrief(result);
+    }, BRIEF_INTERVAL);
+    return () => clearInterval(timer);
+  }, [brief.working]);
+
+  // Each article is a new point in the network.
+  useEffect(() => {
+    if (brief.news.length) loadState();
+  }, [brief.news.length, loadState]);
+
+  async function rate(id, interesting) {
+    const result = await request("/api/news", { id, interesting });
+    if (!result.error) setBrief(result);
+  }
+
+  // The summary uses the tasks of today, the late ones and the news.
+  const day = dayOf(now);
+  const summaryTrail = useMemo(
+    () =>
+      [
+        { capability: "tasks", ids: saved.tasks.filter((t) => t.due_date && t.due_date <= day).map((t) => t.id) },
+        { capability: "news", ids: brief.news.map(({ id }) => id) },
+      ].filter(({ ids }) => ids.length),
+    [saved.tasks, brief.news, day]
+  );
 
   // Send a request and show what comes back, until an answer, an error or a confirmation.
   async function exchange(path, body) {
@@ -180,12 +239,19 @@ export default function App() {
         <main>
           <Network
             network={saved.network}
-            trail={turn.trail}
+            trail={turn.summary ? summaryTrail : turn.trail}
             status={status}
             theme={theme}
             enabled={saved.capabilities}
           />
-          <Caption {...turn} status={status} confirmation={confirmation} onConfirm={answerConfirmation} />
+          <Caption
+            {...turn}
+            status={status}
+            brief={turn.summary ? brief : null}
+            onRate={rate}
+            confirmation={confirmation}
+            onConfirm={answerConfirmation}
+          />
         </main>
         <Done actions={saved.actions} memories={saved.memories} now={now} />
       </div>
@@ -216,6 +282,9 @@ export default function App() {
         </form>
         <p>
           {health.model}{" "}
+          <button type="button" onClick={showSummary} disabled={status !== "idle"}>
+            Resumo do dia
+          </button>
           <button type="button" onClick={() => setTalking(true)}>
             Ver a conversa
           </button>

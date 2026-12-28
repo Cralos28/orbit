@@ -1,7 +1,7 @@
 import { formatDue } from "./api.js";
 
 const pad = (number) => String(number).padStart(2, "0");
-const dayOf = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+export const dayOf = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 
 export function Today({ tasks, completed, now }) {
   const today = dayOf(now);

@@ -33,6 +33,17 @@ CREATE TABLE IF NOT EXISTS actions (
     result TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS news (
+    id INTEGER PRIMARY KEY,
+    area TEXT NOT NULL,
+    site TEXT NOT NULL,
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    url TEXT NOT NULL UNIQUE,
+    published TEXT NOT NULL,
+    day TEXT NOT NULL,
+    interesting INTEGER
+);
 """
 
 # Index of the words in `messages`, ignoring accents. The trigger keeps it up to date.
@@ -49,6 +60,7 @@ COMMIT;
 """
 
 TASK_FIELDS = ("id", "title", "due_date", "due_time")
+NEWS_FIELDS = ("id", "area", "site", "title", "summary", "url", "published", "interesting")
 SELECT_TASKS = f"SELECT {', '.join(TASK_FIELDS)} FROM tasks "
 
 
@@ -271,6 +283,47 @@ def delete_memories(conn, ids):
                 (escaped, memory["content"]),
             )
         _cut_history(conn)
+
+
+def save_news(conn, area, article, summary, day):
+    """Save an article shown on a day. An address already saved is ignored."""
+    with conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO news (area, site, title, summary, url, published, day) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                area,
+                article["site"],
+                article["title"],
+                summary,
+                article["url"],
+                article["published"].astimezone().date().isoformat(),
+                day,
+            ),
+        )
+
+
+def news_of(conn, day):
+    """Return the news shown on a day. `interesting` is None until the user says."""
+    rows = conn.execute(
+        f"SELECT {', '.join(NEWS_FIELDS)} FROM news WHERE day = ? ORDER BY id", (day,)
+    )
+    news = [dict(zip(NEWS_FIELDS, row)) for row in rows]
+    for item in news:
+        if item["interesting"] is not None:
+            item["interesting"] = bool(item["interesting"])
+    return news
+
+
+def seen_news(conn):
+    """Return the addresses of all the news shown so far."""
+    return {url for [url] in conn.execute("SELECT url FROM news")}
+
+
+def rate_news(conn, news_id, interesting):
+    """Save whether the user found an article interesting, or None to take it back."""
+    with conn:
+        conn.execute("UPDATE news SET interesting = ? WHERE id = ?", (interesting, news_id))
 
 
 def log_action(conn, tool, arguments, result):

@@ -1,6 +1,6 @@
 import pytest
 
-from orbit import config, db, search, weather
+from orbit import config, db, news, search, weather
 
 
 @pytest.fixture
@@ -17,6 +17,8 @@ def no_network_or_personal_settings(monkeypatch):
 
     monkeypatch.setattr(weather, "_get", refuse)
     monkeypatch.setattr(search, "_request", refuse)
+    monkeypatch.setattr(news, "_get", refuse)
+    monkeypatch.setattr(config, "NEWS_ENABLED", False)
     monkeypatch.setattr(config, "SEARXNG_URL", "")
     monkeypatch.setattr(config, "WEATHER_ENABLED", False)
     monkeypatch.setattr(config, "HOME_PLACE", "")

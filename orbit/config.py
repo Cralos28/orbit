@@ -23,5 +23,7 @@ WEATHER_ENABLED = os.getenv("WEATHER_ENABLED", "false").strip().lower() == "true
 HOME_PLACE = os.getenv("HOME_PLACE", "").strip()
 # Address of SearXNG, see infra/README.md. Without it there is no web search.
 SEARXNG_URL = os.getenv("SEARXNG_URL", "").strip().rstrip("/")
+# News in the morning summary. Off by default, because it asks a few sites for their articles.
+NEWS_ENABLED = os.getenv("NEWS_ENABLED", "false").strip().lower() == "true"
 # How many past messages are sent to the model with each request, if they fit.
 HISTORY_LIMIT = int(os.getenv("HISTORY_LIMIT", "20"))

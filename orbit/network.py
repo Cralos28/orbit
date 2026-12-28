@@ -11,14 +11,15 @@ MAX_LINKS = 4  # For each point, on top of those between consecutive conversatio
 MAX_LABEL = 60
 
 
-def build(conn):
+def build(conn, day):
     """Return the points, and the links between those that have something in common.
 
-    Two points are linked when they share an uncommon word, or when they are conversations that
+    `day` is the day of the news to include. Two points are linked when they share an uncommon word, or when they are conversations that
     followed each other on the same day.
     """
     points = [_point("tasks", task["id"], task["title"]) for task in db.open_tasks(conn)]
     points += [_point("memories", m["id"], m["content"]) for m in db.list_memories(conn)]
+    points += [_point("news", item["id"], item["title"]) for item in db.news_of(conn, day)]
     points = points[:MAX_POINTS]
     talks = db.recent_exchanges(conn, MAX_POINTS - len(points))
     first_talk = len(points)

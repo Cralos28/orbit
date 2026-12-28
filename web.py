@@ -15,6 +15,7 @@ from ollama import Client, ResponseError
 
 from orbit import config, db, network, summary, tools
 from orbit.agent import Interface, ask, explain_error
+from orbit.brief import Brief, day_of
 
 HOST = "127.0.0.1"
 CONFIRM_SECONDS = 60
@@ -52,6 +53,7 @@ class Session:
         self.confirm_seconds = confirm_seconds
         db.connect(db_path).close()  # Update the database once, before requests arrive.
         self._busy = threading.Lock()
+        self.brief = Brief(client, db_path, self._busy.locked)
         self._stop = threading.Event()
         self._pending_lock = threading.Lock()
         self._pending = None  # (id, queue for the user's yes/no, queue for the next event)
@@ -88,7 +90,7 @@ class Session:
                 "completed": db.completed_today(conn),
                 "memories": db.list_memories(conn),
                 "actions": summary.recent_actions(conn),
-                "network": network.build(conn),
+                "network": network.build(conn, day_of(datetime.now())),
                 "capabilities": sorted({tool["capability"] for tool in tools.available().values()}),
             }
         finally:
@@ -110,6 +112,13 @@ class Session:
             else:
                 db.dismiss_alert(conn, task_id)
             return self._alerts(conn)
+        finally:
+            conn.close()
+
+    def rate_news(self, news_id, interesting):
+        conn = db.connect(self.db_path)
+        try:
+            db.rate_news(conn, news_id, interesting)
         finally:
             conn.close()
 
@@ -207,6 +216,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(200, self.server.session.state())
         if self.path == "/api/alerts":
             return self._send_json(200, self.server.session.alerts())
+        if self.path == "/api/brief":
+            return self._send_json(200, self.server.session.brief.read())
         if self.path == "/api/health":
             return self._send_json(200, self.server.session.health())
         if self.path not in FILES:
@@ -232,6 +243,15 @@ class Handler(BaseHTTPRequestHandler):
                 if type(task_id) is not int or type(done) is not bool:
                     return self._send_json(400, {"error": "Pedido inválido."})
                 return self._send_json(200, session.answer_alert(task_id, done))
+            if self.path == "/api/brief":
+                session.brief.start()
+                return self._send_json(200, session.brief.read())
+            if self.path == "/api/news":
+                news_id, interesting = body.get("id"), body.get("interesting")
+                if type(news_id) is not int or type(interesting) not in (bool, type(None)):
+                    return self._send_json(400, {"error": "Pedido inválido."})
+                session.rate_news(news_id, interesting)
+                return self._send_json(200, session.brief.read())
             if self.path == "/api/confirm":
                 events = session.confirm(body.get("id"), body.get("accepted"))
                 return self._send_events(events)

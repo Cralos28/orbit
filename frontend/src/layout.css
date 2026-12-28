@@ -86,6 +86,16 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .confirmation p { margin-bottom: 0.75rem; font-size: 1.125rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .confirmation button { margin: 0 0.25rem; }
 
+.with-brief { max-height: 62%; }
+.brief { width: 100%; max-width: 44rem; text-align: start; }
+.brief section { margin-top: 0.75rem; }
+.brief h2 { margin: 0; }
+.brief li a { color: var(--accent); font-size: 0.875rem; }
+.rate { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.25rem; }
+.rate small { flex: 1 1 12rem; }
+.brief button { min-height: 2rem; padding: 0 0.75rem; background: none; font-size: 0.8125rem; }
+.brief button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+
 /* Problems and due tasks */
 .notices { max-height: 35vh; overflow-y: auto; }
 .problem { margin: 0.5rem 1.5rem 0; padding: 0.5rem 0.75rem; border: 1px solid var(--problem); border-radius: var(--radius); color: var(--problem); }
@@ -151,7 +161,7 @@ button:disabled { opacity: 0.55; cursor: default; }
   .columns > section { overflow: visible; }
   main { grid-column: 1 / -1; order: -1; }
   .network { flex: none; height: min(50vh, 27rem); }
-  .caption { max-height: none; }
+  .caption, .with-brief { max-height: none; }
   footer { position: sticky; bottom: 0; }
   header .state { margin-left: 0; }
 }

@@ -2,7 +2,7 @@
 
 A personal AI assistant that speaks European Portuguese and runs at home, on local models through
 [Ollama](https://ollama.com). Your conversations, tasks and memories stay in a SQLite file on your
-computer. Only the weather and web search, both off by default, go outside.
+computer. Only the weather, web search and news, all off by default, go outside.
 
 ## What it does
 
@@ -15,6 +15,8 @@ computer. Only the weather and web search, both off by default, go outside.
 - Remembers facts you ask it to remember, and forgets them when you ask.
 - Finds what you said in old conversations when it matters for your question.
 - Works out sums, and if you turn them on, tells the weather and searches the web, showing its sources.
+- Shows a summary of the day in the morning, with your tasks and, if you turn them on, news about AI,
+  software development and Salesforce, summarised in Portuguese.
 - Always asks before deleting, and logs every action.
 
 ## Setup
@@ -41,6 +43,9 @@ To change the model, port or reminder time, copy `.env.example` to `.env` and ed
 For the weather, set `WEATHER_ENABLED=true` there, and your town in `HOME_PLACE` if you like. Orbit
 then sends the name of the place, its coordinates and the day to [Open-Meteo](https://open-meteo.com),
 which provides the data under CC BY 4.0.
+
+For the news, set `NEWS_ENABLED=true`. Orbit then asks a few sites for their latest articles, once a day.
+The sites are in `orbit/news.py`.
 
 Web search uses [SearXNG](https://docs.searxng.org) in Docker, on your computer. See
 [infra/README.md](infra/README.md). After that, `python infra/start.py` starts everything.

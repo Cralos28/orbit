@@ -2,6 +2,7 @@ import http.client
 import json
 import threading
 import time
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import httpx
@@ -310,3 +311,33 @@ def test_what_is_used_is_sent_to_the_page(site):
     site.script(answer)
     _, events = site.events("/api/messages", {"text": "olá"})
     assert events[0] == {"use": {"capability": "tasks", "ids": [1]}}
+
+
+def test_news_are_read_and_rated(site, monkeypatch):
+    monkeypatch.setattr(config, "NEWS_ENABLED", True)
+    conn = db.connect(site.path)
+    article = {
+        "site": "Site",
+        "title": "Title",
+        "url": "https://site.pt/1",
+        "published": datetime(2026, 12, 28, 12, tzinfo=timezone.utc),
+    }
+    db.save_news(conn, "Salesforce", article, "Resumo", web.day_of(datetime.now()))
+    conn.close()
+
+    def rate(interesting):
+        return site.post("/api/news", {"id": 1, "interesting": interesting})
+
+    [found] = json.loads(site.request("GET", "/api/brief")[1])["news"]
+    assert (found["summary"], found["interesting"]) == ("Resumo", None)
+    for value in (True, False, None):
+        assert rate(value)[1]["news"][0]["interesting"] is value
+    assert rate("sim")[0] == 400
+    state = json.loads(site.request("GET", "/api/state")[1])
+    assert {"kind": "news", "id": 1, "label": "Title"} in state["network"]["points"]
+
+
+def test_other_sites_cannot_start_the_news(site, monkeypatch):
+    monkeypatch.setattr(site.session.brief, "start", lambda: pytest.fail("started"))
+    assert site.request("POST", "/api/brief", {}, Origin="https://evil.pt")[0].status == 403
+    assert site.request("GET", "/api/brief")[0].status == 200
