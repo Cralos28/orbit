@@ -196,13 +196,42 @@ def test_the_model_cannot_save_a_memory_by_itself(text):
     assert not agent.ASKED_TO_REMEMBER.search(text)
 
 
-def test_saving_is_only_offered_when_the_user_asks(conn):
-    def offered(may_save):
-        options = tools.step_schema(conn, may_save)["anyOf"]
+def test_tools_that_were_not_asked_for_are_not_offered(conn):
+    def offered(*left_out):
+        options = tools.step_schema(conn, left_out)["anyOf"]
         return {option["properties"]["tool"]["const"] for option in options}
 
-    assert offered(True) - offered(False) == {"save_memory"}
-    assert tools.REPLY in offered(False)
+    assert offered() - offered("save_memory", "create_task") == {"save_memory", "create_task"}
+    assert tools.REPLY in offered("save_memory", "create_task")
+
+
+@pytest.mark.parametrize("text", [
+    "Trabalho aos sábados",
+    "Jogo xadrez todas as quintas à noite.",
+    "O meu tio faz anos a 14 de novembro.",
+    "O aniversário da Rita é a 5 de março",
+    "Almoço com os meus tios ao domingo.",
+])
+def test_a_routine_or_a_yearly_date_does_not_touch_the_tasks(conn, text):
+    db.create_task(conn, "Luz")
+    client = FakeClient(step("reply"), "Está bem.")
+    ask(client, conn, text, no)
+    offered = json.dumps(client.formats[0])
+    assert "_task" not in offered.replace("list_tasks", "")
+    assert '"reply"' in offered
+
+
+@pytest.mark.parametrize("text", [
+    "Tenho dentista na quinta às 10h",
+    "Levar o lixo às terças",
+    "Tenho de regar as plantas aos sábados",
+    "Lembra-me do aniversário da Rita, que é a 5 de março",
+    "Trabalho aos sábados. Amanhã tenho dentista.",
+    "Comprar uma prenda para o aniversário da Rita",
+    "No domingo vou à praia",
+])
+def test_a_request_still_offers_a_task(text):
+    assert "create_task" not in agent._not_asked(text)
 
 
 def test_the_step_after_a_fact_cannot_save_it(conn):

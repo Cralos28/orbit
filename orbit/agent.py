@@ -23,6 +23,18 @@ ASKED_TO_REMEMBER = re.compile(
     r"|memórias?)\b(?!-(me de|chuva|roupa)\b)",
     re.IGNORECASE,
 )
+# What the user usually does, or a date that comes every year: "trabalho aos sábados", "faz anos a".
+ROUTINE = re.compile(
+    r"\b(às|aos|todas as|todos os) (segundas|terças|quartas|quintas|sextas|sábados|domingos|dias)\b"
+    r"|\bao (sábado|domingo)\b|\bcostumo\b|\b(faço|faz|fazem) anos\b|\baniversário\b.*\bé a\b",
+    re.IGNORECASE,
+)
+# "Tenho de levar o lixo às terças" and "levar o lixo às terças" do ask for a task.
+ASKED_FOR_TASK = re.compile(
+    r"^\w+[aei]r\b|\bte(nho|mos) (de|que)\b|\bprecis|\blembr|\bavis|\bcri(a|es|ar)\b|\bmarc(a|es|ar)\b"
+    r"|\bapont(a|es|ar)\b|\banot(a|es|ar)\b|\btarefas?\b|\besque[cç]",
+    re.IGNORECASE,
+)
 # What usually separates several requests in one message.
 SEVERAL = re.compile(r"[,;:.?!]\s+\w|\be\b", re.IGNORECASE)
 CHECK_CONDITION = (
@@ -55,6 +67,19 @@ def explain_error(error):
     if isinstance(error, ConnectionError):
         return "Não consigo ligar ao Ollama. Confirma que está aberto."
     return f"Erro do Ollama: {error.error}"
+
+
+def _not_asked(question):
+    """Return the tools the model cannot choose, because it used them when nobody asked."""
+    left_out = set()
+    if not ASKED_TO_REMEMBER.search(question):
+        # The user decides what is remembered. The page offers the rest after the answer.
+        left_out.add("save_memory")
+    routine = ROUTINE.search(question) and not ASKED_FOR_TASK.search(question)
+    if routine and not SEVERAL.search(question):
+        # Without create_task alone, the small model completed another task instead.
+        left_out.update(("create_task", "complete_task", "reopen_task", "delete_tasks"))
+    return left_out
 
 
 class Interface:
@@ -144,10 +169,9 @@ class Turn:
         without calling anything. Forcing a JSON choice at each step avoids that.
         """
         already_called = set()
-        # The user decides what is remembered. The page offers the rest after the answer.
-        may_save = bool(ASKED_TO_REMEMBER.search(self.question))
+        left_out = _not_asked(self.question)
         for _ in range(MAX_ROUNDS):
-            step = "".join(self._chat(STEP_OPTIONS, tools.step_schema(self.conn, may_save)))
+            step = "".join(self._chat(STEP_OPTIONS, tools.step_schema(self.conn, left_out)))
             try:
                 choice = json.loads(step)
                 name, arguments = choice["tool"], tools.read_ids(choice["arguments"])

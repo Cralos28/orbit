@@ -437,12 +437,12 @@ def uses(conn, name, arguments):
     return tool["capability"], ids
 
 
-def step_schema(conn, may_save):
+def step_schema(conn, left_out=()):
     """JSON schema that makes the model pick one tool, or `reply` when it is done.
 
     Every parameter is required, so the model has to decide on optional ones (null).
     Only items that exist can be chosen, by name; tools with nothing to act on are left out.
-    `may_save` tells whether the user asked to remember something.
+    `left_out` are other tools that cannot be chosen.
     """
     open_tasks = [_name(task["id"], task["title"], MAX_NAME) for task in db.open_tasks(conn)]
     completed = [_name(task["id"], task["title"], MAX_NAME) for task in db.completed_tasks(conn)]
@@ -455,8 +455,6 @@ def step_schema(conn, may_save):
         ],
     }
     parameters = {name: tool["parameters"] for name, tool in available().items()}
-    if not may_save:
-        del parameters["save_memory"]
     for name, names in valid_names.items():
         if not names:
             del parameters[name]
@@ -466,6 +464,8 @@ def step_schema(conn, may_save):
         if parameters[name][parameter]["type"] == "array":
             schema = {"type": "array", "items": schema, "minItems": 1}
         parameters[name] = {parameter: schema}
+    for name in left_out:
+        parameters.pop(name, None)
     parameters[REPLY] = {}
     return {
         "anyOf": [

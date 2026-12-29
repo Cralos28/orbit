@@ -116,6 +116,8 @@ Days, only if the answer needs one:
 {days}
 {known}If the user asks about something said earlier, look for it in the whole conversation above.
 If the message is a general question, answer it with what you know, even if it is not about tasks.
+You are not the user. Say the facts about them with "és", "tens" or "vives", never with "sou",
+"tenho" or "vivo". Use only the facts listed here or in the conversation.
 Never say you created, saved, completed or deleted anything that is not listed above.
 Mention an alert only if a result above does. Say when it comes, or that there will be none,
 exactly as the result says. The alert appears on the Orbit page, which has to be open.

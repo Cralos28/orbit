@@ -35,9 +35,13 @@ Old conversations are searched by the words of each message, and up to 3 excerpt
 All memories are always sent: a word search would not link "satay" to a peanut allergy.
 
 Orbit saves a memory at once only when the message asks for it ("lembra-te", "toma nota"): the code leaves that option
-out of the others, because the model saved 23 of 38 facts by itself. After an answer on the web page, a second and separate question to the model looks for something lasting about the
-user in the message. If there is, the page asks "Queres que me lembre disto?". Only a yes saves it, and a refused fact
-is kept in the database so that it is not suggested again. The terminal has no suggestions.
+out of the others, because the model saved 23 of 38 facts by itself. After an answer on the web page, a second and
+separate question to the model looks for something lasting about the user in the message. If there is, the page asks
+"Queres que me lembre disto?". Only a yes saves it, and a refused fact is kept in the database so that it is not
+suggested again. The terminal has no suggestions.
+
+Routines and yearly dates ("trabalho aos sábados") are facts, not tasks: the code recognises them and leaves out the task
+tools. Saying it in the prompt instead made the model worse at other requests (70 of the first 77 sentences, not 73).
 
 Sums are worked out in code. The weather comes from Open-Meteo, only if `WEATHER_ENABLED=true` in `.env`.
 Both show a card written by the code, because the model may repeat the numbers wrongly.
@@ -69,7 +73,7 @@ already done. The model picks tasks and memories by name, because it mixed up th
 - Build the page, after changing `frontend/`: `npm --prefix frontend install` (first time), then
   `npm --prefix frontend run build`
 - Everything: `python infra/start.py` (starts SearXNG, then the web page)
-- Web page only: `python web.py` (http://localhost:8000)
+- Web page only: `python web.py` (-http://localhost:8000)
 - Terminal: `python main.py`
 - Tests: `python -m pytest`
 - Evaluate models with the real Ollama: `python -m evals.run qwen3.5:9b qwen3.5:4b` (minutes per model).
@@ -111,7 +115,7 @@ already done. The model picks tasks and memories by name, because it mixed up th
 - `orbit/prompt.py`: system prompt. The code, not the model, tells the user what was deleted. Deleting a
   memory removes its text from the log and stops sending earlier messages to the model
 - `tests/`: tests, using a fake model
-- `evals/`: 77 sentences with the right outcome, run on the real model at a fixed date with made-up weather
+- `evals/`: 79 sentences with the right outcome, run on the real model at a fixed date with made-up weather
   and web pages. Run it before and
   after changing the prompt, the tools or the model. Never copy its sentences into the prompt
 
@@ -139,6 +143,10 @@ v1.0.0 is released: chat, tasks, reminders, memories, confirmations, web page an
 1. ~~**Evaluation**: measure each change and compare models.~~ (done)
    First 40 sentences, RTX 3050 laptop, 2026-12-27: `qwen3.5:9b` 37/40 (median 11.1 s), `qwen3.5:4b` 33/40 (5.1 s),
    `qwen3.5:2b` 23/40 (1.9 s).
+   All 79 sentences, same laptop, 2026-12-29: `qwen3.5:4b` 75 (median 6.1 s), `gemma4:e4b` 71 (4.0 s), `gemma4:e2b` 61
+   (1.7 s), `ministral-3:3b` 61 (4.8 s), `phi4-mini` 28 (4.0 s). `granite4.2:3b` repeats the same step and never ends.
+   Carlos kept `qwen3.5:4b`. Gemma ignores the "tool" messages Orbit sends: those two results were measured with them
+   sent as "user", which the code does not do. The prompts were tuned with Qwen.
 2. ~~**Memory search**: find old conversations, with SQLite FTS5.~~ (done)
    `qwen3.5:4b`: 45/47 (median 4.9 s). One run is noisy: a written answer or two can change by chance.
 3. **More tools**. Those that send data outside stay off until enabled in `.env`:
@@ -158,23 +166,15 @@ v1.0.0 is released: chat, tasks, reminders, memories, confirmations, web page an
       did not make it more accurate, but leave more to choose from.
    2. ~~**Suggest memories**~~ (done): Orbit asks if it should remember something, and he decides. `qwen3.5:4b` found
       36 of 38 lasting facts, and suggested nothing in the 49 other sentences (2.1 s each, after the answer).
-8. **Better tasks**: tasks that repeat ("todas as segundas") and changing the date of a task.
-9. **Calendar** in the morning summary, read only, through the private link of the calendar.
-10. **Email**, read only: sort new emails by type (action, decision, information, social) and importance, show the most
+8. **Update old memories**: when a fact Carlos accepts contradicts a saved one ("mudei-me para Leiria" and "Vive em
+   Braga"), ask if the old one should be replaced. Today both would stay. Only a yes replaces it.
+9. **Better tasks**: tasks that repeat ("todas as segundas, levar o lixo") and changing the date of a task ("passa o
+   dentista para sexta").
+10. **Calendar** in the morning summary ("tens reunião às 10h"), read only, through the private link of the calendar.
+11. **Email**, read only: sort new emails by type (action, decision, information, social) and importance, show the most
     relevant ones in the morning summary and suggest next steps, such as a task or a draft reply. Open the mailbox as
     read only and look only at unread emails of the last 24 hours. Carlos can say "never suggest this". Everything runs
-    on the local model. Emails are written by strangers, like web pages: their text must never cause an action. Orbit
+    on the local model. Emails are written by strangers, like web pages: their text must never cause an action. OrbitL
+
     never sends or deletes. Outlook and Hotmail need OAuth2: Microsoft no longer accepts app passwords.
-11. **Search by meaning**, so that "oficina" finds "mecânico". It needs one more model, so measure first.
-
-Steps 8 to 11 come from comparing Orbit with OpenJarvis on 2026-12-28. Not to copy from it: its web server confirms
-actions by itself, and its email agent lets the model decide which actions need no approval.
-
-**v3**:
-
-1. **Home Assistant**: read states and control devices through the REST API. Only devices on an allowlist; token in `.env`.
-2. **Login and profiles**: Carlos controls everything, his brother only his own room. Permissions
-   are checked in code, not in the prompt.
-3. **Move to the Raspberry Pi**: Docker, automatic start, database backups and a plan for when
-   the PC is off.
-4. **Voice** in European Portuguese, activated by "Hey Orbit".
+    Çkijmo9ul-8nhhh7ybg vpt6fk0kcddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddk9k0
