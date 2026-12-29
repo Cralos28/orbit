@@ -22,7 +22,6 @@ BATCH = 20  # Conversations prepared in each request.
 MAX_BATCHES = 10  # For each message, so that a long history does not delay the answer too much.
 # On the processor: the graphics card has no room for this model next to the one that answers.
 OPTIONS = {"num_gpu": 0, "num_ctx": 2048}
-KEEP_LOADED = "30m"
 SECONDS = 30
 
 
@@ -53,6 +52,12 @@ def nearest(conn, text, least, limit=None, skip=0):
     return [exchange for _, exchange in best]
 
 
+def load():
+    """Load the model before it is needed."""
+    if config.SEARCH_MODEL:
+        _request([QUESTION])
+
+
 def _unit(vector):
     """Make the length 1, so that the product of two vectors tells how close they are."""
     length = sqrt(sumprod(vector, vector)) or 1
@@ -66,5 +71,5 @@ def _client():
 
 def _request(texts):
     return _client().embed(
-        model=config.SEARCH_MODEL, input=texts, options=OPTIONS, keep_alive=KEEP_LOADED
+        model=config.SEARCH_MODEL, input=texts, options=OPTIONS, keep_alive=config.KEEP_LOADED
     ).embeddings

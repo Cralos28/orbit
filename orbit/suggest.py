@@ -8,9 +8,7 @@ import json
 import re
 from datetime import date
 
-import httpx
-
-from orbit import config
+from orbit import llm
 from orbit.context import stems
 from orbit.dates import settle_end
 
@@ -102,23 +100,16 @@ def outdated(client, fact, memories, interrupted):
 
 def _ask(client, prompt, text, schema, interrupted):
     """Return the model's answer, or None if it is broken or the user needs the model."""
-    stream = client.chat(
-        model=config.MODEL,
-        messages=[{"role": "system", "content": prompt}, {"role": "user", "content": text}],
-        format=schema,
-        # The same context size as the agent, or Ollama would load the model again.
-        options={**OPTIONS, "num_ctx": config.CONTEXT_TOKENS},
-        think=False,
-        stream=True,
-    )
+    messages = [{"role": "system", "content": prompt}, {"role": "user", "content": text}]
+    stream = llm.write(client, messages, OPTIONS, schema)
     pieces = []
     try:
-        for part in stream:
+        for piece in stream:
             if interrupted():
                 return None
-            pieces.append(part.message.content or "")
+            pieces.append(piece)
         return json.loads("".join(pieces))
-    except (httpx.TransportError, ValueError):
+    except (ConnectionError, ValueError):
         return None
     finally:
         stream.close()

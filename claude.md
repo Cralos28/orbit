@@ -26,6 +26,10 @@ exchange or a tool that saves nothing, each spark around it is one of its words,
 hidden conversations are points without their text. Only the points used in the current or last request light up,
 joined in the order the code used them. Names appear only under the mouse. It opens while Orbit writes.
 
+The whole model goes to the graphics card (`FULL_GPU` in `.env`), because Ollama alone left half of it in the
+processor. If it does not fit, Ollama decides again. The page asks for it to be loaded when it opens or gets the
+focus, and it stays loaded for an hour (`KEEP_LOADED`).
+
 Answers appear as they are written, and can be stopped. Actions already done are kept.
 
 Old conversations are searched by the meaning of each message, and up to 3 excerpts go to the model. A small
@@ -97,6 +101,7 @@ by name, because it mixed up their numbers.
 - `main.py`: terminal interface
 - `orbit/agent.py`: loop between the model and the tools. Each step the model must pick a tool or
   `reply` in JSON; with Ollama's normal tool calling it claimed actions it had not done
+- `orbit/llm.py`: every request to the model that writes. They need the same settings, or Ollama loads it again
 - `Interface`, in `orbit/agent.py`: what the web page and the terminal implement to show text and
   actions, say what is being used (`show_use`), ask for confirmation and stop
 - `orbit/tools.py`: available actions; new ones go in the `TOOLS` dictionary.
@@ -187,6 +192,10 @@ v1.0.0 is released: chat, tasks, reminders, memories, confirmations, web page an
     With steps 10 to 12, `qwen3.5:4b`: 59 of 62 sentences (median 4.7 s). Connecting to `localhost` on Windows took
     2 seconds after a pause, so `orbit/config.py` uses `127.0.0.1`.
 13. ~~**Simple page**: only Orbit and the conversation.~~ (done)
+14. ~~**Faster answers**~~ (done): the whole model in the graphics card, loaded before it is needed. `qwen3.5:4b`:
+    59 of 62 sentences, median 2.1 s, and 4.7 s before. It writes 49 tokens per second, and 16 before. Three answers took
+    8 s instead of 30 s: the card worked at 83% instead of 32%, and the processor at 32% instead of 63%. It fills
+    3.9 of the 4 GB of the card, so games and other programs that use it may slow down.
 
 Not to copy from OpenJarvis, compared on 2026-12-28: its web server confirms actions by itself, and its email agent lets
 the model decide which actions need no approval.

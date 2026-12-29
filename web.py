@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import httpx
 from ollama import Client, ResponseError
 
-from orbit import config, db, network, suggest, summary, taste, tools
+from orbit import config, db, llm, meaning, network, suggest, summary, taste, tools
 from orbit.agent import Interface, ask, explain_error
 from orbit.brief import Brief, day_of
 
@@ -71,6 +71,18 @@ class Session:
         events = queue.Queue()
         threading.Thread(target=self._work, args=(text, events), daemon=True).start()
         return events
+
+    def wake(self):
+        """Load the models while the user is still writing, and keep them loaded for longer."""
+        if not self._busy.locked():
+            threading.Thread(target=self._load, daemon=True).start()
+
+    def _load(self):
+        try:
+            llm.load(self.client)
+            meaning.load()
+        except (ConnectionError, ResponseError, httpx.HTTPError):
+            pass  # The page already says when there is a problem.
 
     def stop(self):
         """Ask the current message to stop. Actions already done are kept."""
@@ -318,6 +330,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/confirm":
                 events = session.confirm(body.get("id"), body.get("accepted"))
                 return self._send_events(events)
+            if self.path == "/api/wake":
+                session.wake()
+                return self._send_json(200, {})
             if self.path == "/api/stop":
                 session.stop()
                 return self._send_json(200, {})

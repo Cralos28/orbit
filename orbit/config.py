@@ -27,6 +27,10 @@ WEB_PORT = int(os.getenv("WEB_PORT", "8000"))
 USER_NAME = os.getenv("USER_NAME", "").strip()
 # How much text the model can see at once. More needs more memory.
 CONTEXT_TOKENS = int(os.getenv("CONTEXT_TOKENS", "8192"))
+# Put the whole model in the graphics card. Much faster, but it leaves little memory for games.
+FULL_GPU = os.getenv("FULL_GPU", "true").strip().lower() == "true"
+# How long the models stay loaded without being used.
+KEEP_LOADED = os.getenv("KEEP_LOADED", "1h").strip()
 # Weather questions send the name of the place to open-meteo.com, so they are off by default.
 WEATHER_ENABLED = os.getenv("WEATHER_ENABLED", "false").strip().lower() == "true"
 # Place to use when the user names none. May be empty.

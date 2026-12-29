@@ -4,9 +4,7 @@ import json
 import re
 from datetime import datetime
 
-import httpx
-
-from orbit import config, db, tools
+from orbit import db, llm, tools
 from orbit.context import build_history
 from orbit.prompt import build_reply_prompt, build_system_prompt
 
@@ -204,23 +202,13 @@ class Turn:
 
     def _chat(self, options, schema=None):
         """Yield the model's text as it is written. Leaving early makes Ollama stop too."""
-        stream = self.client.chat(
-            model=config.MODEL,
-            messages=self.messages,
-            format=schema,
-            options={**options, "num_ctx": config.CONTEXT_TOKENS},
-            think=False,
-            stream=True,
-        )
+        stream = llm.write(self.client, self.messages, options, schema)
         try:
-            for part in stream:
+            for piece in stream:
                 if self.interface.stopped():
                     raise Stopped
-                if part.message.content:
-                    yield part.message.content
-        except httpx.TransportError as error:
-            # When streaming, the Ollama library does not turn this into a ConnectionError.
-            raise ConnectionError(str(error)) from None
+                if piece:
+                    yield piece
         finally:
             stream.close()
         if self.interface.stopped():

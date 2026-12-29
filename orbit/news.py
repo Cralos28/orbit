@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from orbit import config
+from orbit import llm
 
 # The areas Carlos chose, with the sites that cover each one.
 FEEDS = {
@@ -76,24 +76,17 @@ def find(area, seen, now):
 
 def summarise(client, article, interrupted):
     """Return one sentence about an article, or None if the user needs the model meanwhile."""
-    stream = client.chat(
-        model=config.MODEL,
-        messages=[
-            {"role": "system", "content": PROMPT},
-            {"role": "user", "content": f"Title: {article['title']}\nText: {article['text']}"},
-        ],
-        options={**OPTIONS, "num_ctx": config.CONTEXT_TOKENS},
-        think=False,
-        stream=True,
-    )
+    messages = [
+        {"role": "system", "content": PROMPT},
+        {"role": "user", "content": f"Title: {article['title']}\nText: {article['text']}"},
+    ]
+    stream = llm.write(client, messages, OPTIONS)
     pieces = []
     try:
-        for part in stream:
+        for piece in stream:
             if interrupted():
                 return None
-            pieces.append(part.message.content or "")
-    except httpx.TransportError as error:
-        raise ConnectionError(str(error)) from None
+            pieces.append(piece)
     finally:
         stream.close()
     return " ".join("".join(pieces).split())

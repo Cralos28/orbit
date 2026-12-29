@@ -1,5 +1,6 @@
 import http.client
 import json
+import queue
 import threading
 import time
 from datetime import datetime, timezone
@@ -471,3 +472,16 @@ def test_without_ollama_there_is_no_suggestion(site, facts, monkeypatch):
     monkeypatch.setattr(web.suggest, "find", off)
     site.post("/api/messages", {"text": "Sou canhoto"})
     assert suggestion(site) is None
+
+
+def test_the_models_are_loaded_when_somebody_arrives(site, monkeypatch):
+    loaded = queue.Queue()
+
+    def off():
+        loaded.put("search")
+        raise ConnectionError  # Without Ollama nothing else happens.
+
+    monkeypatch.setattr(web.llm, "load", lambda client: loaded.put("answers"))
+    monkeypatch.setattr(web.meaning, "load", off)
+    assert site.post("/api/wake", {}) == (200, {})
+    assert [loaded.get(timeout=5), loaded.get(timeout=5)] == ["answers", "search"]

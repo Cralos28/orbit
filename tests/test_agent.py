@@ -53,7 +53,7 @@ class FakeClient:
         self.requests = []
         self.formats = []
 
-    def chat(self, model, messages, format, options, think, stream):
+    def chat(self, model, messages, format, options, think, stream, keep_alive):
         assert stream
         self.requests.append(list(messages))
         self.formats.append(format)

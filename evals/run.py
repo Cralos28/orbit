@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from ollama import Client, ResponseError
 
 from evals.cases import CASES, NOW
-from orbit import agent, config, db, search, tools, weather
+from orbit import agent, config, db, llm, search, tools, weather
 
 # Signs of Brazilian Portuguese. Orbit must speak European Portuguese.
 BRAZILIAN = r"\bvocês?\b|\b(estou|estás|está|estão) \w+(ando|endo|indo)\b"
@@ -137,7 +137,7 @@ def run_case(client, case):
 
 def run_model(client, model, cases):
     config.MODEL = model
-    client.generate(model=model)  # Load it first, so that the first case is not slower.
+    llm.load(client)  # Load it first, so that the first case is not slower.
     results, seconds = {}, []
     for case in cases:
         start = time.perf_counter()

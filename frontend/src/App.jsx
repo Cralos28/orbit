@@ -78,14 +78,19 @@ export default function App() {
   }, [loadState]);
 
   useEffect(() => {
-    checkHealth();
+    // Whoever comes to the page is about to write, so the model starts to load.
+    function arrive() {
+      checkHealth();
+      request("/api/wake", {});
+    }
+    arrive();
     const timer = setInterval(checkHealth, HEALTH_INTERVAL);
     const clock = setInterval(() => setNow(new Date()), 5_000);
-    window.addEventListener("focus", checkHealth);
+    window.addEventListener("focus", arrive);
     return () => {
       clearInterval(timer);
       clearInterval(clock);
-      window.removeEventListener("focus", checkHealth);
+      window.removeEventListener("focus", arrive);
     };
   }, [checkHealth]);
 

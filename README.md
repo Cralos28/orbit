@@ -58,6 +58,12 @@ and you can make it forget any topic.
 Web search uses [SearXNG](https://docs.searxng.org) in Docker, on your computer. See
 [infra/README.md](infra/README.md). After that, `python infra/start.py` starts everything.
 
+## Speed
+
+Orbit puts the whole model in the graphics card and keeps it there for an hour after the last use. With
+`qwen3.5:4b` this fills a card of 4 GB. If games or other programs become slow, set `FULL_GPU=false` or a
+shorter `KEEP_LOADED` in `.env`. Set `FULL_GPU=false` too for a model bigger than your card.
+
 ## Limits
 
 - There is no login, so the web server only accepts connections from the same computer.
