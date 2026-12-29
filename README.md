@@ -14,6 +14,7 @@ computer. Only the weather, web search and news, all off by default, go outside.
 - Shows an alert when a task is due, while the web page is open.
 - Remembers facts you ask it to remember, and forgets them when you ask. On the web page, it also asks
   if it should remember something lasting you mention. It never saves it without your yes.
+  When a new fact contradicts an old one, it asks if it should replace it.
 - Finds what you said in old conversations when it matters for your question.
 - Works out sums, and if you turn them on, tells the weather and searches the web, showing its sources.
 - Shows a summary of the day in the morning, with your tasks and, if you turn them on, news about AI,

@@ -56,7 +56,8 @@ class Session:
         self._looking = threading.Lock()  # Held while looking for something to remember.
         self.brief = Brief(client, db_path, lambda: self._busy.locked() or self._looking.locked())
         self._unread = None  # The last message, until it is searched for something to remember.
-        self._suggestion = None  # (id, fact) waiting for the user's yes or no.
+        self._saved = []  # New memories, until they are compared with the older ones.
+        self._suggestion = None  # (id, fact, memory it replaces or None), waiting for the user.
         self._stop = threading.Event()
         self._pending_lock = threading.Lock()
         self._pending = None  # (id, queue for the user's yes/no, queue for the next event)
@@ -66,6 +67,7 @@ class Session:
             raise Busy
         self._stop.clear()
         self._unread = self._suggestion = None
+        self._saved = []
         events = queue.Queue()
         threading.Thread(target=self._work, args=(text, events), daemon=True).start()
         return events
@@ -136,37 +138,60 @@ class Session:
             conn.close()
 
     def suggest(self):
-        """Look in the last message for a fact worth remembering. The user's requests go first."""
+        """Look for something to ask about the memories. The user's requests go first.
+
+        It is a fact worth remembering in the last message or, when a memory has just been saved,
+        an older one that is no longer true.
+        """
         with self._looking:
             text, self._unread = self._unread, None
-            if text is None:
+            saved, self._saved = self._saved, []
+            if text is None and not saved:
                 return {"suggestion": None}
             conn = db.connect(self.db_path)
             try:
-                known = [memory["content"] for memory in db.list_memories(conn)]
-                known += db.refused_memories(conn)
+                memories, refused = db.list_memories(conn), db.refused_memories(conn)
             finally:
                 conn.close()
             try:
-                fact = suggest.find(self.client, text, known, self._busy.locked)
+                fact, old = self._look(text, saved, memories, refused)
             except (ConnectionError, ResponseError):
                 fact = None  # It was only a suggestion.
             if fact is None or self._busy.locked():
                 return {"suggestion": None}
-            self._suggestion = (secrets.token_hex(16), fact)
-            return {"suggestion": dict(zip(("id", "fact"), self._suggestion))}
+            self._suggestion = (secrets.token_hex(16), fact, old)
+            replaces = old and old["content"]
+            return {"suggestion": {"id": self._suggestion[0], "fact": fact, "replaces": replaces}}
+
+    def _look(self, text, saved, memories, refused):
+        """Return the fact to ask about and the memory it would replace. Both can be None."""
+        for new in saved:
+            older = [memory for memory in memories if memory not in saved]
+            old = suggest.outdated(self.client, new["content"], older, self._busy.locked)
+            if old:
+                return new["content"], old
+        if saved:
+            return None, None
+        known = [memory["content"] for memory in memories] + refused
+        return suggest.find(self.client, text, known, self._busy.locked), None
 
     def answer_suggestion(self, suggestion_id, accepted):
-        """Save the fact shown to the user, or never suggest it again."""
+        """Do what the user chose: save the fact or never suggest it again, or replace a memory."""
         with self._pending_lock:
             if self._suggestion is None or self._suggestion[0] != suggestion_id:
                 raise Expired
-            _, fact = self._suggestion
+            _, fact, old = self._suggestion
             self._suggestion = None
         conn = db.connect(self.db_path)
         try:
-            if accepted:
+            if old:
+                if accepted:
+                    # The page has already asked, naming both memories.
+                    delete = {"memory_ids": [old["id"]]}
+                    tools.run(conn, "delete_memories", delete, lambda question: True)
+            elif accepted:
                 tools.run(conn, "save_memory", {"content": fact}, lambda question: False)
+                self._saved = [m for m in db.list_memories(conn) if m["content"] == fact]
             else:
                 db.refuse_memory(conn, fact)
         finally:
@@ -199,9 +224,12 @@ class Session:
             conn = db.connect(self.db_path)
             try:
                 page = Page(self, events)
+                before = db.list_memories(conn)
                 answer = ask(self.client, conn, text, page)
-                if not page.used_memories and not self.stopped():
-                    self._unread = text
+                if not self.stopped():
+                    self._saved = [m for m in db.list_memories(conn) if m not in before]
+                    if not page.used_memories:
+                        self._unread = text
             finally:
                 conn.close()
             return {"answer": answer}

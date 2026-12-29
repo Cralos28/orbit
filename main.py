@@ -4,7 +4,7 @@ from datetime import datetime
 
 from ollama import Client, ResponseError
 
-from orbit import config, db
+from orbit import config, db, suggest, tools
 from orbit.agent import Interface, ask, explain_error
 
 
@@ -36,6 +36,17 @@ def show_alerts(conn, shown):
             print(f"Lembrete: {task['title']}\n")
 
 
+def offer_to_replace(client, conn, before, interface):
+    """When a memory was just saved, ask about an older one that is no longer true."""
+    for new in db.list_memories(conn):
+        if new in before:
+            continue
+        old = suggest.outdated(client, new["content"], before, lambda: False)
+        if old and interface.confirm(f"Troco '{old['content']}' por '{new['content']}'?"):
+            tools.run(conn, "delete_memories", {"memory_ids": [old["id"]]}, lambda question: True)
+            print("Troquei.\n")
+
+
 def main():
     client = Client(host=config.OLLAMA_HOST)
     conn = db.connect(config.DB_PATH)
@@ -58,8 +69,10 @@ def main():
 
         try:
             print("Orbit: ", end="", flush=True)
+            before = db.list_memories(conn)
             ask(client, conn, text, Terminal())
             print("\n")
+            offer_to_replace(client, conn, before, Terminal())
         except (ConnectionError, ResponseError) as error:
             print(f"{explain_error(error)}\n")
         except KeyboardInterrupt:

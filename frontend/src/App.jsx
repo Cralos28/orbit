@@ -60,7 +60,7 @@ export default function App() {
   const [now, setNow] = useState(() => new Date());
   const [summary, setSummary] = useState(null); // The tasks it shows, while it is open.
   const [summaryTrail, setSummaryTrail] = useState([]);
-  const [suggestion, setSuggestion] = useState(null); // A fact that Orbit could remember.
+  const [suggestion, setSuggestion] = useState(null); // A fact to remember, or a memory to replace.
   const latest = useRef(0); // Tells apart the suggestions of older messages.
   const input = useRef(null);
   const slot = useRef(null); // Where the network is drawn.
@@ -171,7 +171,10 @@ export default function App() {
   async function answerSuggestion(accepted) {
     setSuggestion(null);
     const state = await request("/api/suggestion/answer", { id: suggestion.id, accepted });
-    if (!state.error) setSaved(state);
+    if (state.error) return;
+    setSaved(state);
+    // The new memory may make an older one false.
+    if (accepted && !suggestion.replaces) lookForMemory();
   }
 
   async function forget(topic) {

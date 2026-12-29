@@ -1,6 +1,7 @@
-"""Notice when a message says something lasting about the user, to ask if it should be remembered.
+"""Notice what is worth asking the user about their memories.
 
-The model only points at a possible fact. The user always decides, so nothing is saved here.
+`find` looks for something lasting in a message, and `outdated` for a memory that a new one makes
+false. The model only points at them. The user always decides, so nothing is saved or deleted here.
 """
 
 import json
@@ -45,6 +46,19 @@ Examples:
 "A Sofia tem um barco." -> {"fact": "A Sofia tem um barco", "about": "other", "lasts": "years"}
 "Quanto custa um barco?" -> {"fact": "", "about": "nobody", "lasts": "none"}"""
 
+OUTDATED_PROMPT = """A personal assistant keeps facts about its user. A new fact has just been saved.
+In "closest" copy the old fact that speaks of the same thing as the new one, or "none".
+In "both_true" say whether that old fact can still be true now that the new one is.
+Someone has one home, one main job, one age, and one answer to "how many" or "at what time".
+Where someone was born is not where they live, and two things can happen on the same day.
+Someone can have several pets, relatives, tastes, allergies, hobbies, languages and vehicles.
+Examples:
+Old: "Mora em Évora", "Tem um papagaio". New: "Mora em Faro" -> {"closest": "Mora em Évora", "both_true": false}
+Old: "Mora em Évora", "Tem um papagaio". New: "Tem uma tartaruga" -> {"closest": "Tem um papagaio", "both_true": true}
+Old: "Joga xadrez". New: "Deixou de jogar xadrez" -> {"closest": "Joga xadrez", "both_true": false}
+Old: "Joga xadrez". New: "É arquiteto" -> {"closest": "none", "both_true": true}"""
+NONE = "none"
+
 
 def find(client, text, known, interrupted):
     """Return a lasting fact that the message tells about the user, or None.
@@ -53,10 +67,38 @@ def find(client, text, known, interrupted):
     """
     if len(text) > MAX_TEXT or len(text.split()) < 2:
         return None
+    found = _ask(client, PROMPT, text, SCHEMA, interrupted)
+    if found is None:
+        return None
+    fact = " ".join(found["fact"].split())
+    lasting = found["lasts"] == "years" and found["about"] in ("user", "family")
+    return fact if fact and lasting and not _is_known(fact, known) else None
+
+
+def outdated(client, fact, memories, interrupted):
+    """Return the memory that can no longer be true now that `fact` is, or None."""
+    others = {memory["content"]: memory for memory in memories if memory["content"] != fact}
+    if not others:
+        return None
+    schema = {
+        "type": "object",
+        "properties": {
+            "closest": {"enum": [*others, NONE]},
+            "both_true": {"type": "boolean"},
+        },
+        "required": ["closest", "both_true"],
+    }
+    old = ", ".join(f'"{content}"' for content in others)
+    found = _ask(client, OUTDATED_PROMPT, f'Old: {old}. New: "{fact}"', schema, interrupted)
+    return None if found is None or found["both_true"] else others.get(found["closest"])
+
+
+def _ask(client, prompt, text, schema, interrupted):
+    """Return the model's answer, or None if it is broken or the user needs the model."""
     stream = client.chat(
         model=config.MODEL,
-        messages=[{"role": "system", "content": PROMPT}, {"role": "user", "content": text}],
-        format=SCHEMA,
+        messages=[{"role": "system", "content": prompt}, {"role": "user", "content": text}],
+        format=schema,
         # The same context size as the agent, or Ollama would load the model again.
         options={**OPTIONS, "num_ctx": config.CONTEXT_TOKENS},
         think=False,
@@ -68,14 +110,11 @@ def find(client, text, known, interrupted):
             if interrupted():
                 return None
             pieces.append(part.message.content or "")
-        found = json.loads("".join(pieces))
+        return json.loads("".join(pieces))
     except (httpx.TransportError, ValueError):
         return None
     finally:
         stream.close()
-    fact = " ".join(found["fact"].split())
-    lasting = found["lasts"] == "years" and found["about"] in ("user", "family")
-    return fact if fact and lasting and not _is_known(fact, known) else None
 
 
 def _is_known(fact, known):

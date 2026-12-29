@@ -62,3 +62,31 @@ def test_gives_up_when_the_user_needs_the_model_or_the_answer_is_broken():
     assert find(Model(), interrupted=lambda: True) is None
     assert find(Model(raw='{"fact": "Te')) is None
     assert find(Model(error=httpx.ReadError("off"))) is None
+
+
+HOMES = [{"id": 1, "content": "Tem um gato"}, {"id": 2, "content": "Vive em Braga"}]
+
+
+def outdated(closest, both_true=False, memories=HOMES, fact="Vive em Leiria", **options):
+    model = Model(raw=json.dumps({"closest": closest, "both_true": both_true}))
+    interrupted = options.get("interrupted", lambda: False)
+    return suggest.outdated(model, fact, memories, interrupted), model
+
+
+def test_finds_the_memory_that_is_no_longer_true():
+    found, model = outdated("Vive em Braga")
+    assert found == HOMES[1]
+    [request] = model.requests
+    choices = request["format"]["properties"]["closest"]["enum"]
+    assert choices == ["Tem um gato", "Vive em Braga", "none"]
+
+
+def test_keeps_memories_that_can_both_be_true():
+    assert outdated("Vive em Braga", both_true=True)[0] is None
+    assert outdated("none")[0] is None
+    assert outdated("Vive em Braga", interrupted=lambda: True)[0] is None
+
+
+def test_a_memory_is_not_compared_with_itself():
+    found, model = outdated("none", memories=HOMES[1:], fact="Vive em Braga")
+    assert (found, model.requests) == (None, [])

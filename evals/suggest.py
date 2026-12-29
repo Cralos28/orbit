@@ -1,4 +1,4 @@
-"""Measure when Orbit offers to remember something: python -m evals.suggest [model]
+"""Measure when Orbit offers to remember or replace something: python -m evals.suggest [model]
 
 Do not copy these sentences to the prompt: the score would stop meaning anything.
 """
@@ -103,6 +103,80 @@ OTHERS = (
     "Não tenho tempo hoje.",
 )
 
+# A new memory, and the older one it makes false.
+REPLACED = (
+    ("Vive em Leiria", "Vive em Braga"),
+    ("Trabalha numa farmácia", "Trabalha num banco"),
+    ("Já não come carne", "Adora bife com batatas"),
+    ("Tem um Renault Clio", "Não tem carro"),
+    ("Deixou de fumar", "Fuma um maço por dia"),
+    ("O turno começa às 8h", "O turno começa às 7h"),
+    ("Anda no ginásio às segundas", "Anda no ginásio às terças"),
+    ("Está divorciado", "É casado com a Marta"),
+    ("Prefere respostas longas", "Prefere respostas curtas"),
+    ("O filho anda no 6.º ano", "O filho anda no 5.º ano"),
+    ("Já não toca guitarra", "Toca guitarra numa banda"),
+    ("Tem três gatos", "Tem dois gatos"),
+    ("Não bebe café", "Bebe três cafés por dia"),
+    ("O médico de família é o Dr. Reis", "O médico de família é a Dra. Lopes"),
+    ("Passou a ser vegetariano", "Come carne todos os dias"),
+    ("Está reformado", "Trabalha como professor"),
+    ("Usa a bicicleta para ir trabalhar", "Vai de comboio para o trabalho"),
+    ("O número de telefone acaba em 88", "O número de telefone acaba em 21"),
+    ("Mudou-se para Setúbal", "Mora em Coimbra"),
+    ("É vegana", "Gosta muito de queijo"),
+    ("Trabalha das 14h às 22h", "Trabalha das 9h às 17h"),
+    ("Já não tem carro", "Tem um Opel Corsa"),
+    ("O filho tem 7 anos", "O filho tem 6 anos"),
+    ("Vive sozinho", "Vive com a namorada"),
+    ("Vendeu a mota", "Tem uma mota"),
+    ("Tem aulas de inglês às quintas", "Tem aulas de inglês às segundas"),
+    ("Trabalha a partir de casa", "Trabalha num escritório em Lisboa"),
+    ("Calça o 43", "Calça o 42"),
+    ("O chefe é o Nuno", "A chefe é a Teresa"),
+    ("Prefere ser avisado ao fim do dia", "Prefere ser avisado de manhã"),
+)
+
+# Memories that can both be true.
+KEPT = (
+    ("Tem um cão", "Tem um gato"),
+    ("Gosta de chá", "Gosta de vinho"),
+    ("O irmão chama-se Rui", "O pai chama-se Armando"),
+    ("É alérgico a marisco", "É intolerante à lactose"),
+    ("Trabalha em Lisboa", "Vive em Almada"),
+    ("Toca piano", "Toca guitarra"),
+    ("A mãe vive em Faro", "Vive em Aveiro"),
+    ("Joga ténis aos sábados", "Corre três vezes por semana"),
+    ("Está a aprender alemão", "Fala inglês"),
+    ("O filho chama-se Tomás", "A filha chama-se Rita"),
+    ("Faz anos a 12 de outubro", "A mulher faz anos a 3 de maio"),
+    ("É canhoto", "Usa óculos"),
+    ("Tem uma mota", "Tem um carro"),
+    ("Nasceu em Beja", "Vive no Porto"),
+    ("Não gosta de coentros", "Não gosta de favas"),
+    ("É enfermeira", "Faz turnos da noite"),
+    ("O marido é celíaco", "É vegetariana"),
+    ("Vai à missa ao domingo", "Almoça com os pais ao domingo"),
+    ("Tem um filho de 5 anos", "É casado"),
+    ("Tem medo de andar de avião", "Viaja muito de comboio"),
+    ("Tem uma casa de férias em Tavira", "Vive em Évora"),
+    ("Gosta de jazz", "Gosta de fado"),
+    ("A tia vive em Paris", "A irmã vive em Londres"),
+    ("Tem asma", "É alérgico a pólen"),
+    ("Faz natação às terças", "Tem aulas de inglês às segundas"),
+    ("Estudou no Porto", "Vive em Lisboa"),
+    ("Tem dois filhos", "Tem uma cadela"),
+    ("O cão chama-se Bolt", "O gato chama-se Tareco"),
+    ("Usa lentes de contacto", "Usa óculos"),
+    ("Lê muitos policiais", "Vê muitas séries"),
+    ("Trabalha em informática", "Está a tirar um curso de fotografia"),
+    ("O pai é diabético", "É celíaco"),
+    ("Bebe chá à noite", "Bebe café de manhã"),
+    ("Detesta futebol", "Adora ténis"),
+)
+
+ALWAYS_SAVED = ("É alérgico a amendoim", "A irmã chama-se Inês")
+
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
@@ -117,7 +191,16 @@ def main():
             right += ok
             print("ok  " if ok else "FAIL", text, f"-> {fact}" if fact else "", flush=True)
         print(f"{name}: {right}/{len(texts)}")
-    print(f"{(time.perf_counter() - start) / len(LASTING + OTHERS):.1f} s each")
+    for name, pairs in (("replaced", REPLACED), ("kept", KEPT)):
+        right = 0
+        for new, old in pairs:
+            memories = [{"content": content} for content in (ALWAYS_SAVED[0], old, ALWAYS_SAVED[1])]
+            found = suggest.outdated(client, new, memories, lambda: False)
+            ok = (found or {}).get("content") == (old if name == "replaced" else None)
+            right += ok
+            print("ok  " if ok else "FAIL", new, "|", old, f"-> {found}" if found else "", flush=True)
+        print(f"{name}: {right}/{len(pairs)}")
+    print(f"{(time.perf_counter() - start) / len(LASTING + OTHERS + REPLACED + KEPT):.1f} s each")
 
 
 if __name__ == "__main__":

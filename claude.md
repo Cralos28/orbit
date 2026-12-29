@@ -40,6 +40,9 @@ separate question to the model looks for something lasting about the user in the
 "Queres que me lembre disto?". Only a yes saves it, and a refused fact is kept in the database so that it is not
 suggested again. The terminal has no suggestions.
 
+When a memory is saved, another question to the model looks for an older one that is no longer true, and Orbit asks
+"Troco 'Vive em Braga' por 'Vive em Leiria'?", also in the terminal. Only a yes deletes the old one.
+
 Routines and yearly dates ("trabalho aos sábados") are facts, not tasks: the code recognises them and leaves out the task
 tools. Saying it in the prompt instead made the model worse at other requests (70 of the first 77 sentences, not 73).
 
@@ -78,7 +81,7 @@ already done. The model picks tasks and memories by name, because it mixed up th
 - Tests: `python -m pytest`
 - Evaluate models with the real Ollama: `python -m evals.run qwen3.5:9b qwen3.5:4b` (minutes per model).
   Only one group: `python -m evals.run --group hard`
-- Evaluate the suggestions of memories, after changing their prompt: `python -m evals.suggest` (3 minutes)
+- Evaluate the suggestions of memories, after changing their prompt: `python -m evals.suggest` (5 minutes)
 
 ## Structure
 
@@ -101,7 +104,8 @@ already done. The model picks tasks and memories by name, because it mixed up th
 - `orbit/summary.py`: the greeting and the list of what Orbit did, written by the code
 - `orbit/news.py`: the sites of each area, reading their feeds and summarising one article
 - `orbit/brief.py`: prepares the news of the day in the background
-- `orbit/suggest.py`: finds a fact in a message that may be worth remembering. It never saves
+- `orbit/suggest.py`: finds a fact in a message that may be worth remembering, and a memory that a new one makes false.
+  It never saves or deletes
 - `orbit/taste.py`: what the user likes, learned from the marked news, and the order of the articles
 - `orbit/calculator.py`: sums, without ever running Python code
 - `orbit/search.py`: web search, asking SearXNG
@@ -118,6 +122,7 @@ already done. The model picks tasks and memories by name, because it mixed up th
 - `evals/`: 79 sentences with the right outcome, run on the real model at a fixed date with made-up weather
   and web pages. Run it before and
   after changing the prompt, the tools or the model. Never copy its sentences into the prompt
+- `evals/models.md`: the comparison of models, and what Gemma would need
 
 ## Rules
 
@@ -143,10 +148,8 @@ v1.0.0 is released: chat, tasks, reminders, memories, confirmations, web page an
 1. ~~**Evaluation**: measure each change and compare models.~~ (done)
    First 40 sentences, RTX 3050 laptop, 2026-12-27: `qwen3.5:9b` 37/40 (median 11.1 s), `qwen3.5:4b` 33/40 (5.1 s),
    `qwen3.5:2b` 23/40 (1.9 s).
-   All 79 sentences, same laptop, 2026-12-29: `qwen3.5:4b` 75 (median 6.1 s), `gemma4:e4b` 71 (4.0 s), `gemma4:e2b` 61
-   (1.7 s), `ministral-3:3b` 61 (4.8 s), `phi4-mini` 28 (4.0 s). `granite4.2:3b` repeats the same step and never ends.
-   Carlos kept `qwen3.5:4b`. Gemma ignores the "tool" messages Orbit sends: those two results were measured with them
-   sent as "user", which the code does not do. The prompts were tuned with Qwen.
+   Six small models with 79 sentences, 2026-12-29: `qwen3.5:4b` 75, `gemma4:e4b` 71, the others 61 or less. Carlos kept
+   `qwen3.5:4b`. See `evals/models.md`.
 2. ~~**Memory search**: find old conversations, with SQLite FTS5.~~ (done)
    `qwen3.5:4b`: 45/47 (median 4.9 s). One run is noisy: a written answer or two can change by chance.
 3. **More tools**. Those that send data outside stay off until enabled in `.env`:
@@ -166,8 +169,8 @@ v1.0.0 is released: chat, tasks, reminders, memories, confirmations, web page an
       did not make it more accurate, but leave more to choose from.
    2. ~~**Suggest memories**~~ (done): Orbit asks if it should remember something, and he decides. `qwen3.5:4b` found
       36 of 38 lasting facts, and suggested nothing in the 49 other sentences (2.1 s each, after the answer).
-8. **Update old memories**: when a fact Carlos accepts contradicts a saved one ("mudei-me para Leiria" and "Vive em
-   Braga"), ask if the old one should be replaced. Today both would stay. Only a yes replaces it.
+8. ~~**Update old memories**~~ (done): when a new memory contradicts a saved one, Orbit asks if it should replace it.
+   `qwen3.5:4b` found 29 of 30 contradictions, and was wrong in 1 of 34 pairs that can both be true (1.6 s each).
 9. **Better tasks**: tasks that repeat ("todas as segundas, levar o lixo") and changing the date of a task ("passa o
    dentista para sexta").
 10. **Calendar** in the morning summary ("tens reunião às 10h"), read only, through the private link of the calendar.

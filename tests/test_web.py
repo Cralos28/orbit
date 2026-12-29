@@ -430,6 +430,63 @@ def test_no_suggestion_after_using_memories_or_stopping(site, facts):
     assert suggestion(site) is None
 
 
+@pytest.fixture
+def moved(site, facts, monkeypatch):
+    """The user lived in Braga, and a memory that starts with "Vive" replaces another."""
+    conn = db.connect(site.path)
+    for content in ("Tem um gato", "Vive em Braga"):
+        db.save_memory(conn, content)
+    conn.close()
+
+    def outdated(client, fact, memories, interrupted):
+        same = [m for m in memories if fact.startswith("Vive") and m["content"].startswith("Vive")]
+        return same[0] if same else None
+
+    monkeypatch.setattr(web.suggest, "outdated", outdated)
+
+
+def memories_after(site, found, accepted):
+    answer = {"id": found["id"], "accepted": accepted}
+    status, state = site.post("/api/suggestion/answer", answer)
+    assert status == 200
+    return [memory["content"] for memory in state["memories"]]
+
+
+@pytest.mark.parametrize("replace", [True, False])
+def test_an_older_memory_is_replaced_only_after_a_yes(site, moved, replace):
+    site.post("/api/messages", {"text": "Vive em Leiria"})
+    both = ["Tem um gato", "Vive em Braga", "Vive em Leiria"]
+    assert memories_after(site, suggestion(site), True) == both
+
+    found = suggestion(site)
+    assert (found["fact"], found["replaces"]) == ("Vive em Leiria", "Vive em Braga")
+    expected = ["Tem um gato", "Vive em Leiria"] if replace else both
+    assert memories_after(site, found, replace) == expected
+    assert suggestion(site) is None
+    conn = db.connect(site.path)
+    assert db.refused_memories(conn) == []
+    conn.close()
+
+
+def test_a_memory_the_user_asked_for_can_replace_another(site, moved):
+    def save(client, conn, text, page):
+        db.save_memory(conn, "Vive em Leiria")
+        page.show_use("memories", [3])
+        return "Certo"
+
+    site.script(save)
+    site.post("/api/messages", {"text": "Lembra-te que vivo em Leiria"})
+    assert suggestion(site)["replaces"] == "Vive em Braga"
+
+
+def test_a_memory_that_changes_nothing_asks_nothing(site, moved):
+    site.post("/api/messages", {"text": "É canhoto"})
+    found = suggestion(site)
+    assert found["replaces"] is None
+    memories_after(site, found, True)
+    assert suggestion(site) is None
+
+
 def test_without_ollama_there_is_no_suggestion(site, facts, monkeypatch):
     def off(*args):
         raise ConnectionError

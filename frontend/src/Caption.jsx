@@ -35,14 +35,20 @@ export default function Caption({
       )}
       {suggestion && (
         <section className="suggestion" role="status">
-          <p>
-            Queres que me lembre disto? <strong>{suggestion.fact}</strong>
-          </p>
+          {suggestion.replaces ? (
+            <p>
+              Troco <strong>{suggestion.replaces}</strong> por <strong>{suggestion.fact}</strong>?
+            </p>
+          ) : (
+            <p>
+              Queres que me lembre disto? <strong>{suggestion.fact}</strong>
+            </p>
+          )}
           <button type="button" onClick={() => onSuggestion(true)}>
-            Sim
+            {suggestion.replaces ? "Trocar" : "Sim"}
           </button>
           <button type="button" onClick={() => onSuggestion(false)}>
-            Não
+            {suggestion.replaces ? "Ficar com os dois" : "Não"}
           </button>
         </section>
       )}
