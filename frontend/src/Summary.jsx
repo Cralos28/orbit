@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { formatDue } from "./api.js";
+import { formatDay } from "./api.js";
 
 const GREETING = 3.2; // Seconds that the greeting stays.
 const LEAVING = 400; // Milliseconds of the animation of a part that leaves.
@@ -11,8 +11,7 @@ const CHOICES = [
 ];
 
 // The summary of the day, one part at a time. It moves on by itself, and can be paused or skipped.
-// `tasks` are those of the day when it started, and `open` the ids of those still to do.
-export default function Summary({ slot, hello, wait, tasks, open, brief, today, onDone, onRate, onTrail, onFinish }) {
+export default function Summary({ slot, hello, wait, brief, onRate, onTrail, onFinish }) {
   const [level, setLevel] = useState(-1); // -1 is the greeting.
   const [leaving, setLeaving] = useState(false);
   const [spent, setSpent] = useState(0);
@@ -25,15 +24,6 @@ export default function Summary({ slot, hello, wait, tasks, open, brief, today, 
 
   const hasNews = brief.working || brief.news.length + brief.notes.length > 0;
   const levels = [
-    {
-      name: "O teu dia",
-      title: tasks.length ? "Hoje tens isto para fazer" : "Hoje não tens nada marcado",
-      seconds: 4.5 + 1.5 * tasks.length,
-      trail: { capability: "tasks", ids: tasks.map(({ id }) => id) },
-      items: tasks.map((task) => (
-        <Task key={task.id} task={task} today={today} done={!open.includes(task.id)} onDone={act(onDone)} />
-      )),
-    },
     hasNews && {
       name: "Notícias",
       title: "As notícias de hoje nas tuas áreas",
@@ -174,22 +164,6 @@ function Items({ children }) {
   );
 }
 
-function Task({ task, today, done, onDone }) {
-  const late = task.due_date < today;
-  return (
-    <div className={`item ${done ? "done" : ""}`}>
-      <span className="when">{late ? "Atraso" : (task.due_time ?? "Hoje")}</span>
-      <div>
-        <p>{task.title}</p>
-        {late && <small>desde {formatDue(task)}</small>}
-      </div>
-      <button type="button" aria-pressed={done} disabled={done} onClick={() => onDone(task.id, true)}>
-        Feito
-      </button>
-    </div>
-  );
-}
-
 // React shows the texts as text, never as HTML.
 function Article({ item: { id, area, site, title, summary, url, published, interesting, reason }, onRate }) {
   return (
@@ -197,7 +171,7 @@ function Article({ item: { id, area, site, title, summary, url, published, inter
       <div>
         <strong>{area}</strong>{" "}
         <small>
-          {site}, {formatDue({ due_date: published })}
+          {site}, {formatDay(published)}
         </small>
         <p>
           <a href={url} title={title} lang={summary ? undefined : "en"} target="_blank" rel="noopener noreferrer">

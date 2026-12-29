@@ -1,5 +1,4 @@
 import sqlite3
-from datetime import datetime
 
 import pytest
 
@@ -37,34 +36,9 @@ def test_failed_save_leaves_nothing_behind(tmp_path):
     conn.close()
 
 
-def test_alerts_come_at_their_time_until_answered(conn):
-    db.create_task(conn, "Sem data")
-    db.create_task(conn, "Só data", "2026-12-28")
-    db.create_task(conn, "Com hora", "2026-12-28", "08:30")
-    db.create_task(conn, "Amanhã", "2026-12-29", "08:00")
-
-    def titles(*now):
-        alerts = db.due_alerts(conn, datetime(2026, 12, *now), "09:00")
-        return [task["title"] for task in alerts]
-
-    assert titles(28, 8, 29) == []
-    assert titles(28, 8, 30) == ["Com hora"]
-    assert titles(28, 9, 0) == ["Com hora", "Só data"]
-    assert titles(30, 0, 0) == ["Com hora", "Só data", "Amanhã"]
-    db.dismiss_alert(conn, 3)
-    db.complete_task(conn, 2)
-    assert titles(30, 0, 0) == ["Amanhã"]
-    assert "Com hora" in [task["title"] for task in db.open_tasks(conn)]
-
-
-def test_old_database_is_updated_without_losing_tasks(tmp_path):
+def test_old_database_is_updated_without_losing_news(tmp_path):
     path = tmp_path / "orbit.db"
     old = sqlite3.connect(path)
-    old.execute(
-        "CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT NOT NULL, "
-        "due_date TEXT, completed_at TEXT)"
-    )
-    old.execute("INSERT INTO tasks (title, due_date) VALUES ('Luz', '2027-01-01')")
     old.execute(
         "CREATE TABLE news (id INTEGER PRIMARY KEY, area TEXT NOT NULL, site TEXT NOT NULL, "
         "title TEXT NOT NULL, summary TEXT NOT NULL, url TEXT NOT NULL UNIQUE, "
@@ -75,9 +49,6 @@ def test_old_database_is_updated_without_losing_tasks(tmp_path):
     old.close()
     for _ in range(2):
         conn = db.connect(path)
-        assert db.open_tasks(conn) == [
-            {"id": 1, "title": "Luz", "due_date": "2027-01-01", "due_time": None}
-        ]
         [article] = db.news_of(conn, "2026-12-27")
         assert (article["title"], article["interesting"], article["reason"]) == ("T", True, None)
         conn.close()

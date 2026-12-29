@@ -12,7 +12,7 @@ import web
 from orbit import config, db, news
 
 
-CARD = {"label": "Tarefa criada", "text": "Luz", "due_date": "2027-01-01", "due_time": None}
+CARD = {"label": "Memória guardada", "text": "Gosta de chá"}
 
 
 class Site:
@@ -80,21 +80,19 @@ def test_serves_the_page_and_nothing_else(site):
 
 def test_message_is_answered_and_saved(site):
     def answer(client, conn, text, page):
-        db.create_task(conn, "Luz", "2027-01-01")
         db.save_memory(conn, "Gosta de chá")
         page.show_action(CARD)
-        db.save_exchange(conn, text, "Criei.")
-        return "Criei."
+        db.save_exchange(conn, text, "Guardei.")
+        return "Guardei."
 
     site.script(answer)
     assert site.events("/api/messages", {"text": " olá "}) == (
         200,
-        [{"action": CARD}, {"answer": "Criei."}],
+        [{"action": CARD}, {"answer": "Guardei."}],
     )
     state = json.loads(site.request("GET", "/api/state")[1])
-    assert [m["content"] for m in state["messages"]] == ["olá", "Criei."]
+    assert [m["content"] for m in state["messages"]] == ["olá", "Guardei."]
     assert state["memories"] == [{"id": 1, "content": "Gosta de chá"}]
-    assert state["tasks"] == [{"id": 1, "title": "Luz", "due_date": "2027-01-01", "due_time": None}]
 
 
 @pytest.mark.parametrize(
@@ -239,26 +237,6 @@ def test_only_dropped_connections_are_silent(site, capsys, error, shown):
     assert bool(capsys.readouterr().err) is shown
 
 
-def test_alerts_can_be_dismissed_or_completed(site):
-    conn = db.connect(site.path)
-    for title in ("Luz", "Gás"):
-        db.create_task(conn, title, "2020-01-01", "08:00")
-    alerts = json.loads(site.request("GET", "/api/alerts")[1])["alerts"]
-    assert [task["title"] for task in alerts] == ["Luz", "Gás"]
-
-    status, left = site.post("/api/alerts", {"id": 1, "done": False})
-    assert status == 200 and [task["title"] for task in left["alerts"]] == ["Gás"]
-    assert site.post("/api/alerts", {"id": 2, "done": True}) == (200, {"alerts": []})
-    assert [task["title"] for task in db.open_tasks(conn)] == ["Luz"]
-    assert conn.execute("SELECT tool FROM actions").fetchall() == [("complete_task",)]
-    conn.close()
-
-
-@pytest.mark.parametrize("body", [{}, {"id": "1", "done": True}, {"id": 1, "done": "sim"}])
-def test_invalid_alert_answers(site, body):
-    assert site.post("/api/alerts", body)[0] == 400
-
-
 def test_text_arrives_while_the_answer_is_being_written(site):
     release = threading.Event()
 
@@ -290,27 +268,26 @@ def test_stop_reaches_only_the_current_message(site):
     assert site.post("/api/messages", {"text": "curta"}) == (200, {"answer": "completa"})
 
 
-def test_state_has_what_the_page_shows(site):
+def test_state_has_what_the_page_shows(site, monkeypatch):
     conn = db.connect(site.path)
-    db.create_task(conn, "Luz")
-    db.create_task(conn, "Feita")
-    db.complete_task(conn, 2)
+    db.save_memory(conn, "Gosta de chá")
     conn.close()
     state = json.loads(site.request("GET", "/api/state")[1])
-    assert state["greeting"].startswith(("Bom", "Boa"))
-    assert [task["title"] for task in state["completed"]] == ["Feita"]
-    assert state["network"]["points"] == [{"kind": "tasks", "id": 1, "label": "Luz"}]
-    assert state["capabilities"] == ["memories", "sums", "tasks"]  # The others are off.
+    assert state["hello"].startswith(("Bom", "Boa"))
+    assert state["network"]["points"] == [{"kind": "memories", "id": 1, "label": "Gosta de chá"}]
+    assert state["capabilities"] == ["memories", "sums"]  # The others are off.
+    monkeypatch.setattr(config, "NEWS_ENABLED", True)
+    assert "news" in json.loads(site.request("GET", "/api/state")[1])["capabilities"]
 
 
 def test_what_is_used_is_sent_to_the_page(site):
     def answer(client, conn, text, page):
-        page.show_use("tasks", [1])
+        page.show_use("memories", [1])
         return "Ok"
 
     site.script(answer)
     _, events = site.events("/api/messages", {"text": "olá"})
-    assert events[0] == {"use": {"capability": "tasks", "ids": [1]}}
+    assert events[0] == {"use": {"capability": "memories", "ids": [1]}}
 
 
 def test_news_are_read_and_rated(site, monkeypatch):

@@ -40,12 +40,14 @@ export async function* stream(path, body) {
   if (!finished) yield { error: "Perdi a ligação ao Orbit. Confirma que o web.py está a correr." };
 }
 
-export function formatDue({ due_date, due_time }) {
+const pad = (number) => String(number).padStart(2, "0");
+export const dayOf = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+
+export function formatDay(day) {
   // Noon avoids the date moving a day because of the time zone.
-  const day = new Date(`${due_date}T12:00:00`).toLocaleDateString("pt-PT", {
+  return new Date(`${day}T12:00:00`).toLocaleDateString("pt-PT", {
     weekday: "long",
     day: "numeric",
     month: "long",
   });
-  return due_time ? `${day}, às ${due_time}` : day;
 }

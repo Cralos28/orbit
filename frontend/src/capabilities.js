@@ -1,6 +1,5 @@
 // What Orbit can use, with the names shown to the user.
 const NAMES = {
-  tasks: "Tarefas",
   memories: "Memórias",
   conversations: "Conversas",
   weather: "Meteorologia",

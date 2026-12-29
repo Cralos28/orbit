@@ -1,14 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import Alerts from "./Alerts.jsx";
-import { request, stream } from "./api.js";
+import { dayOf, request, stream } from "./api.js";
 import { nameOf } from "./capabilities.js";
 import Caption from "./Caption.jsx";
 import Conversation from "./Conversation.jsx";
 import Network from "./Network.jsx";
-import { Done, Today, dayOf } from "./Panels.jsx";
+import { Done, Known } from "./Panels.jsx";
 import Summary from "./Summary.jsx";
-import useAlerts from "./useAlerts.js";
 
 const HEALTH_INTERVAL = 30_000;
 const BRIEF_INTERVAL = 2_000;
@@ -16,9 +14,6 @@ const BRIEF_HOUR = 6; // The summary of the day is not shown before this.
 const LEFT_OPEN = 60_000; // After this, somebody may not be looking at the page.
 const EMPTY = {
   hello: "",
-  greeting: "",
-  tasks: [],
-  completed: [],
   memories: [],
   topics: [],
   actions: [],
@@ -58,14 +53,12 @@ export default function App() {
   const [text, setText] = useState("");
   const [talking, setTalking] = useState(false); // The conversation is open.
   const [now, setNow] = useState(() => new Date());
-  const [summary, setSummary] = useState(null); // The tasks it shows, while it is open.
+  const [summary, setSummary] = useState(null); // Its settings, while it is open.
   const [summaryTrail, setSummaryTrail] = useState([]);
   const [suggestion, setSuggestion] = useState(null); // A fact to remember, or a memory to replace.
   const latest = useRef(0); // Tells apart the suggestions of older messages.
   const input = useRef(null);
   const slot = useRef(null); // Where the network is drawn.
-
-  const { alerts, check, answer, permission, allowNotifications } = useAlerts();
 
   const add = (message) => setMessages((current) => [...current, message]);
 
@@ -84,7 +77,7 @@ export default function App() {
 
   useEffect(() => {
     loadState().then((state) => {
-      setTurn({ ...NOTHING, answer: state.error ?? state.greeting, error: Boolean(state.error) });
+      setTurn({ ...NOTHING, answer: state.error ?? `${state.hello} Em que te posso ajudar?`, error: Boolean(state.error) });
       setMessages(state.messages ?? []);
       setStatus("idle");
     });
@@ -117,13 +110,7 @@ export default function App() {
       const [state, result] = await Promise.all([loadState(), request("/api/brief", {})]);
       if (!result.error) setBrief(result);
       if (state.error) return setTurn({ ...NOTHING, answer: state.error, error: true });
-      const day = dayOf(new Date());
-      const due = state.tasks.filter((task) => task.due_date && task.due_date <= day);
-      const late = (task) => Number(task.due_date < day);
-      setSummary({
-        tasks: due.sort((a, b) => late(a) - late(b)), // The late ones at the end.
-        wait: alone && performance.now() > LEFT_OPEN,
-      });
+      setSummary({ wait: alone && performance.now() > LEFT_OPEN });
     },
     [loadState]
   );
@@ -134,7 +121,8 @@ export default function App() {
   }
 
   // Show the summary the first time each day, also when the page was left open during the night.
-  const today = now.getHours() >= BRIEF_HOUR ? dayOf(now) : null;
+  const hasNews = saved.capabilities.includes("news"); // Without news there is nothing to show.
+  const today = hasNews && now.getHours() >= BRIEF_HOUR ? dayOf(now) : null;
   useEffect(() => {
     if (status !== "idle" || !today || recall("summary") === today) return;
     remember("summary", today);
@@ -193,7 +181,7 @@ export default function App() {
       } else if (event.action) {
         add({ role: "action", action: event.action });
         setTurn((current) => ({ ...current, cards: [...current.cards, event.action] }));
-        loadState(); // Show the new task or memory right away.
+        loadState(); // Show the new memory right away.
       } else if (event.confirm) {
         setConfirmation(event.confirm);
         setStatus("confirming");
@@ -207,7 +195,6 @@ export default function App() {
       }
     }
     await loadState();
-    check();
     setStatus("idle");
     lookForMemory();
   }
@@ -234,11 +221,6 @@ export default function App() {
     exchange("/api/confirm", { id: confirmation.id, accepted });
   }
 
-  async function answerAlert(id, done) {
-    await answer(id, done);
-    loadState();
-  }
-
   const working = status === "thinking" || status === "stopping";
   return (
     <div className={`app ${summary ? "in-summary" : ""}`}>
@@ -255,9 +237,6 @@ export default function App() {
         ) : (
           <>
             <p className="state">{describe(status, turn)}</p>
-            {permission === "default" && (
-              <button onClick={allowNotifications}>Ativar notificações</button>
-            )}
             <button onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
               {theme === "dark" ? "Tema claro" : "Tema escuro"}
             </button>
@@ -271,7 +250,6 @@ export default function App() {
             {health.problem}
           </p>
         )}
-        {!summary && <Alerts alerts={alerts} onAnswer={answerAlert} />}
       </div>
 
       <div className="stage">
@@ -288,18 +266,14 @@ export default function App() {
             slot={slot}
             hello={saved.hello}
             wait={summary.wait}
-            tasks={summary.tasks}
-            open={saved.tasks.map(({ id }) => id)}
             brief={brief}
-            today={dayOf(now)}
-            onDone={answerAlert}
             onRate={rate}
             onTrail={setSummaryTrail}
             onFinish={closeSummary}
           />
         ) : (
           <div className="columns">
-            <Today tasks={saved.tasks} completed={saved.completed} now={now} />
+            <Known memories={saved.memories} topics={saved.topics} onForget={forget} />
             <main>
               <div className="network" ref={slot} />
               <Caption
@@ -311,13 +285,7 @@ export default function App() {
                 onSuggestion={answerSuggestion}
               />
             </main>
-            <Done
-              actions={saved.actions}
-              memories={saved.memories}
-              topics={saved.topics}
-              now={now}
-              onForget={forget}
-            />
+            <Done actions={saved.actions} now={now} />
           </div>
         )}
       </div>
@@ -349,9 +317,11 @@ export default function App() {
           </form>
           <p>
             {health.model}{" "}
-            <button type="button" onClick={() => showSummary(false)} disabled={status !== "idle"}>
-              Resumo do dia
-            </button>
+            {hasNews && (
+              <button type="button" onClick={() => showSummary(false)} disabled={status !== "idle"}>
+                Resumo do dia
+              </button>
+            )}
             <button type="button" onClick={() => setTalking(true)}>
               Ver a conversa
             </button>

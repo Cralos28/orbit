@@ -1,7 +1,6 @@
 """Settings read from the .env file."""
 
 import os
-from datetime import datetime
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -15,8 +14,6 @@ DB_PATH = ROOT / os.getenv("DB_PATH", "data/orbit.db")
 WEB_PORT = int(os.getenv("WEB_PORT", "8000"))
 # How Orbit greets the user. May be empty.
 USER_NAME = os.getenv("USER_NAME", "").strip()
-# When to alert about tasks that have a date but no time.
-REMINDER_TIME = datetime.strptime(os.getenv("REMINDER_TIME", "09:00"), "%H:%M").strftime("%H:%M")
 # How much text the model can see at once. More needs more memory.
 CONTEXT_TOKENS = int(os.getenv("CONTEXT_TOKENS", "8192"))
 # Weather questions send the name of the place to open-meteo.com, so they are off by default.

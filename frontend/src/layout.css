@@ -31,35 +31,14 @@ header .state { margin-left: auto; color: var(--accent); }
 .stage { position: relative; flex: 1; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
 .stage > :not(canvas) { position: relative; }
 
-/* The day, the network, and what was done */
+/* What Orbit knows, the network, and what was done */
 .columns {
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(12rem, 17rem) minmax(0, 1fr) minmax(12rem, 17rem);
 }
 .columns > section { padding: 1.25rem 1.5rem; overflow-y: auto; }
-section ul + h2, section .empty + h2 { margin-top: 1.75rem; }
 section li { padding: 0.5rem 0; border-bottom: 1px solid var(--line); font-size: 0.95rem; overflow-wrap: anywhere; }
-.line { margin-left: 5px; border-left: 1px solid var(--line); }
-.line li { position: relative; padding: 0 0 1.1rem 1.25rem; border: 0; font-size: 1rem; }
-.line li::before {
-  content: "";
-  position: absolute;
-  left: -6px;
-  top: 6px;
-  width: 11px;
-  height: 11px;
-  border: 2px solid var(--muted);
-  border-radius: 50%;
-  background: var(--background);
-}
-.line .next::before { border-color: var(--accent); background: var(--accent); }
-.line .next small { color: var(--accent); }
-.line .late::before { border-color: var(--problem); }
-.line .late small { color: var(--problem); }
-.line .done::before { border-color: var(--success); background: var(--success); }
-.line .done span { color: var(--muted); text-decoration: line-through; }
-
 main { display: flex; flex-direction: column; min-height: 0; padding: 0 0.75rem; }
 .network { flex: 1 1 0; min-height: 13rem; }
 canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -88,7 +67,6 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .error { color: var(--problem); }
 .card { font-size: 0.875rem; color: var(--muted); overflow-wrap: anywhere; }
 .card strong { font-size: 0.875rem; color: var(--success); }
-.card small { display: inline; margin-left: 0.4rem; }
 .card li { padding: 0.15rem 0; border: 0; font-size: 0.875rem; }
 .card a { color: var(--accent); }
 .confirmation p { margin-bottom: 0.75rem; font-size: 1.125rem; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -118,8 +96,6 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .item strong + small { display: inline; margin-left: 0.4rem; }
 .item button { min-height: 2.4rem; padding: 0 0.85rem; background: none; font-size: 0.875rem; }
 .item button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
-.when { flex: 0 0 5rem; font: 600 1.1rem var(--font-tech); color: var(--accent); }
-.done p { color: var(--muted); text-decoration: line-through; }
 .steps { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; padding: 0.75rem 1.5rem 1.25rem; }
 .steps nav { flex: 1 1 24rem; display: flex; align-items: flex-start; gap: 0.6rem; margin-right: 0.75rem; }
 .steps nav button { flex: 1; padding: 0; border: 0; background: none; text-align: start; font: 0.875rem var(--font-tech); color: var(--muted); }
@@ -137,21 +113,9 @@ header .skip { margin-left: auto; }
 @keyframes arrive { from { opacity: 0; transform: translateY(22px); } }
 @keyframes leave { to { opacity: 0; transform: translateY(-26px); } }
 
-/* Problems and due tasks */
+/* Problems */
 .notices { max-height: 35vh; overflow-y: auto; }
 .problem { margin: 0.5rem 1.5rem 0; padding: 0.5rem 0.75rem; border: 1px solid var(--problem); border-radius: var(--radius); color: var(--problem); }
-.alert {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  margin: 0.5rem 1.5rem 0;
-  padding: 0.6rem 0.85rem;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-.alert div { flex: 1 1 12rem; overflow-wrap: anywhere; }
 
 /* Conversation */
 dialog {

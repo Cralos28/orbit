@@ -1,7 +1,7 @@
 """News from the RSS feeds of a few sites, each summarised in one sentence by the local model.
 
 Nothing about the user is sent: the sites only see a request for their list of articles. Strangers
-write the articles, so the model sees them alone, without tools, tasks, memories or conversations.
+write the articles, so the model sees them alone, without tools, memories or conversations.
 """
 
 import html

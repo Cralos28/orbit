@@ -3,7 +3,7 @@
 ## Goal
 
 Personal AI assistant that speaks European Portuguese and runs at home on local models (Ollama).
-It chats, remembers what matters, manages tasks and, later, controls the house through
+It answers questions, searches the web, remembers what matters and, later, controls the house through
 Home Assistant. Inspired by OpenJarvis, but written from scratch and simpler.
 
 It currently runs on a Windows PC. Later, Orbit moves to an always-on Raspberry Pi 5.
@@ -14,20 +14,16 @@ RTX 3050 (4 GB), where `qwen3.5:9b` runs mostly on the CPU. Carlos chose `qwen3.
 ## Current state
 
 Done: terminal chat, history saved in SQLite, today's date and the next 7 days in the prompt,
-tasks (create, list, complete, reopen, delete), memories (save, list, delete), confirmation before
+memories (save, list, delete), confirmation before
 deleting, and a log of every action in the `actions` table.
 
 Also a local web interface in React, with confirmation buttons, action cards, light and dark mode
-and a warning when Ollama is off. It is an assistant more than a chat: the day on the left, what Orbit did
-and knows on the right, and a network in the middle. The whole conversation opens in a window.
+and a warning when Ollama is off. It is an assistant more than a chat: what Orbit knows on the left, what it
+did on the right, and a network in the middle. The whole conversation opens in a window.
 
-The network is real: each point is an open task, a memory, an old exchange or a tool that saves nothing. Only
+The network is real: each point is a memory, an article, an old exchange or a tool that saves nothing. Only
 the points used in the current or last request light up, joined in the order the code used them. Names appear
 only under the mouse. The faint mesh is decoration.
-
-Tasks can have a time. The web page shows an alert, and a browser notification if allowed, when a task
-is due (at `REMINDER_TIME` if it has only a date). Alerts missed while Orbit was off appear later.
-Nothing is shown while the page is closed.
 
 Answers appear as they are written, and can be stopped. Actions already done are kept.
 
@@ -43,8 +39,8 @@ suggested again. The terminal has no suggestions.
 When a memory is saved, another question to the model looks for an older one that is no longer true, and Orbit asks
 "Troco 'Vive em Braga' por 'Vive em Leiria'?", also in the terminal. Only a yes deletes the old one.
 
-Routines and yearly dates ("trabalho aos sábados") are facts, not tasks: the code recognises them and leaves out the task
-tools. Saying it in the prompt instead made the model worse at other requests (70 of the first 77 sentences, not 73).
+Orbit has no tasks, reminders or alerts: Carlos took them out on 2026-12-29, to keep it to questions, web search and
+memories. When a message asks for one, `orbit/prompt.py` tells the model to say that it cannot do it.
 
 Sums are worked out in code. The weather comes from Open-Meteo, only if `WEATHER_ENABLED=true` in `.env`.
 Both show a card written by the code, because the model may repeat the numbers wrongly.
@@ -52,8 +48,8 @@ Both show a card written by the code, because the model may repeat the numbers w
 Web search goes through SearXNG, in Docker on this computer, only if `SEARXNG_URL` is in `.env`. The card shows
 the words searched for and the sources. After a search the model can only reply: a page may hold orders for it.
 
-The first time the page opens each day, from 6:00, it shows the summary of the day: the tasks of today, the late
-ones and, only if `NEWS_ENABLED=true` in `.env`, two news for each area (AI, software development, Salesforce).
+Only if `NEWS_ENABLED=true` in `.env`, the first time the page opens each day, from 6:00, it shows the summary of the
+day: two news for each area (AI, software development, Salesforce).
 They come from RSS feeds and the model summarises them one at a time, in the background; the user's requests go
 first. The user can mark each one as interesting or not.
 
@@ -63,11 +59,10 @@ appear. Old marks count less. The page lists every topic learned, and each one c
 
 The summary takes the whole page: a greeting (by name, if `USER_NAME` is in `.env`), then the network slides to
 the side and one part appears at a time. It moves on by itself, stops while the mouse is over the text, and can
-be paused or skipped. Email will be another part.
+be paused or skipped. Today the news are the only part.
 
-In messages with several requests, the code makes some steps wait once: a search until the rest is done, a task
-with a condition ("se chover") until the condition is checked, and a deletion when the user says something is
-already done. The model picks tasks and memories by name, because it mixed up their numbers.
+In messages with several requests, the code makes a search wait once, until the rest is done. The model picks memories
+by name, because it mixed up their numbers.
 
 ## Commands (PowerShell)
 
@@ -119,9 +114,8 @@ already done. The model picks tasks and memories by name, because it mixed up th
 - `orbit/prompt.py`: system prompt. The code, not the model, tells the user what was deleted. Deleting a
   memory removes its text from the log and stops sending earlier messages to the model
 - `tests/`: tests, using a fake model
-- `evals/`: 79 sentences with the right outcome, run on the real model at a fixed date with made-up weather
-  and web pages. Run it before and
-  after changing the prompt, the tools or the model. Never copy its sentences into the prompt
+- `evals/`: 52 sentences with the right outcome, run on the real model at a fixed date with made-up weather
+  and web pages. Run it before and after changing the prompt, the tools or the model. Never copy its sentences into the prompt
 - `evals/models.md`: the comparison of models, and what Gemma would need
 
 ## Rules
@@ -143,7 +137,7 @@ already done. The model picks tasks and memories by name, because it mixed up th
 
 v1.0.0 is released: chat, tasks, reminders, memories, confirmations, web page and streaming.
 
-**v2, a smarter Orbit** (branch `v2`):
+**v2, a smarter Orbit** (branch `v2`). The results of steps 1 to 6 are from when Orbit still had tasks:
 
 1. ~~**Evaluation**: measure each change and compare models.~~ (done)
    First 40 sentences, RTX 3050 laptop, 2026-12-27: `qwen3.5:9b` 37/40 (median 11.1 s), `qwen3.5:4b` 33/40 (5.1 s),
@@ -171,13 +165,28 @@ v1.0.0 is released: chat, tasks, reminders, memories, confirmations, web page an
       36 of 38 lasting facts, and suggested nothing in the 49 other sentences (2.1 s each, after the answer).
 8. ~~**Update old memories**~~ (done): when a new memory contradicts a saved one, Orbit asks if it should replace it.
    `qwen3.5:4b` found 29 of 30 contradictions, and was wrong in 1 of 34 pairs that can both be true (1.6 s each).
-9. **Better tasks**: tasks that repeat ("todas as segundas, levar o lixo") and changing the date of a task ("passa o
-   dentista para sexta").
-10. **Calendar** in the morning summary ("tens reunião às 10h"), read only, through the private link of the calendar.
-11. **Email**, read only: sort new emails by type (action, decision, information, social) and importance, show the most
-    relevant ones in the morning summary and suggest next steps, such as a task or a draft reply. Open the mailbox as
-    read only and look only at unread emails of the last 24 hours. Carlos can say "never suggest this". Everything runs
-    on the local model. Emails are written by strangers, like web pages: their text must never cause an action. OrbitL
+9. ~~**Remove the tasks**~~ (done), with their alerts. `qwen3.5:4b`: 49 of the 52 sentences left or new (median 5.4 s).
+10. **Memories with an end**: "estou de férias até dia 10" disappears by itself.
+11. **Search by meaning**, so that "oficina" finds "mecânico". It needs one more model, so measure first.
 
-    never sends or deletes. Outlook and Hotmail need OAuth2: Microsoft no longer accepts app passwords.
-    Çkijmo9ul-8nhhh7ybg vpt6fk0kcddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddk9k0
+Not to copy from OpenJarvis, compared on 2026-12-28: its web server confirms actions by itself, and its email agent lets
+the model decide which actions need no approval.
+
+**v3**:
+
+1. **Home Assistant**: read states and control devices through the REST API. Only devices on an allowlist; token in `.env`.
+2. **Login and profiles**: Carlos controls everything, his brother only his own room. Permissions
+   are checked in code, not in the prompt.
+3. **Move to the Raspberry Pi**: Docker, automatic start, database backups and a plan for when
+   the PC is off.
+4. **Voice** in European Portuguese, activated by "Hey Orbit".
+
+**On hold**, until Carlos decides if they still fit:
+
+- **Calendar** in the morning summary ("tens reunião às 10h"), read only, through the private link of the calendar.
+- **Email**, read only: sort new emails by type (action, decision, information, social) and importance, show the most
+  relevant ones in the morning summary and suggest next steps, such as a draft reply. Open the mailbox as
+  read only and look only at unread emails of the last 24 hours. Carlos can say "never suggest this". Everything runs
+  on the local model. Emails are written by strangers, like web pages: their text must never cause an action. Orbit
+  never sends or deletes. Outlook and Hotmail need OAuth2: Microsoft no longer accepts app passwords.
+- **Reminders by subject**: say something saved when its subject comes up in the conversation.

@@ -6,24 +6,22 @@ def labels(built):
 
 
 def test_points_are_what_is_saved(conn):
-    db.create_task(conn, "Pagar a luz")
     db.save_memory(conn, "Gosta de chá")
     db.save_exchange(conn, "Olá  Orbit", "Olá!")
     assert network.build(conn, "2026-12-28")["points"] == [
-        {"kind": "tasks", "id": 1, "label": "Pagar a luz"},
         {"kind": "memories", "id": 1, "label": "Gosta de chá"},
         {"kind": "conversations", "id": 1, "label": "Olá Orbit"},
     ]
 
 
 def test_links_join_shared_words_and_talks_in_a_row(conn):
-    db.create_task(conn, "Marcar consulta")
+    db.save_memory(conn, "Marcou uma consulta")
     db.save_memory(conn, "Tem consultas em Braga")
-    db.create_task(conn, "Comprar pregos")
+    db.save_memory(conn, "Gosta de pregos")
     db.save_exchange(conn, "Olá", "Olá!")
     db.save_exchange(conn, "Está sol", "Pois está.")
     assert labels(network.build(conn, "2026-12-28")) == [
-        ["Marcar consulta", "Tem consultas em Braga"],
+        ["Marcou uma consulta", "Tem consultas em Braga"],
         ["Olá", "Está sol"],
     ]
 

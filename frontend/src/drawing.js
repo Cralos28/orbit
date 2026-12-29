@@ -104,7 +104,7 @@ export default class Drawing {
 
   setNetwork({ points, links }) {
     const current = new Set(points.map(({ kind, id }) => keyOf(kind, id)));
-    // A task just completed or deleted stays until the next request, or the path would break.
+    // A memory just deleted stays until the next request, or the path would break.
     points = [...points, ...this.points.filter(({ key }) => this.lit.has(key) && !current.has(key))];
     const keys = points.map(({ kind, id }) => keyOf(kind, id));
     for (const key of this.places.keys()) if (!keys.includes(key)) this.places.delete(key);

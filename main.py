@@ -1,7 +1,5 @@
 """Terminal interface."""
 
-from datetime import datetime
-
 from ollama import Client, ResponseError
 
 from orbit import config, db, suggest, tools
@@ -28,14 +26,6 @@ class Terminal(Interface):
         print(piece, end="", flush=True)
 
 
-def show_alerts(conn, shown):
-    """Print each due task once. They stay pending on the web page."""
-    for task in db.due_alerts(conn, datetime.now(), config.REMINDER_TIME):
-        if task["id"] not in shown:
-            shown.add(task["id"])
-            print(f"Lembrete: {task['title']}\n")
-
-
 def offer_to_replace(client, conn, before, interface):
     """When a memory was just saved, ask about an older one that is no longer true."""
     for new in db.list_memories(conn):
@@ -52,9 +42,7 @@ def main():
     conn = db.connect(config.DB_PATH)
     print("Orbit pronto. Escreve 'sair' para terminar.\n")
 
-    shown = set()
     while True:
-        show_alerts(conn, shown)
         try:
             text = input("Tu: ").strip()
         except (KeyboardInterrupt, EOFError):

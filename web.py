@@ -88,38 +88,16 @@ class Session:
     def state(self):
         conn = db.connect(self.db_path)
         try:
-            tasks = db.open_tasks(conn)
+            used = {tool["capability"] for tool in tools.available().values()}
             return {
                 "hello": summary.hello(datetime.now()),
-                "greeting": summary.greeting(datetime.now(), tasks),
                 "messages": db.recent_messages(conn, config.HISTORY_LIMIT),
-                "tasks": tasks,
-                "completed": db.completed_today(conn),
                 "memories": db.list_memories(conn),
                 "topics": taste.topics(conn, datetime.now().date()),
                 "actions": summary.recent_actions(conn),
                 "network": network.build(conn, day_of(datetime.now())),
-                "capabilities": sorted({tool["capability"] for tool in tools.available().values()}),
+                "capabilities": sorted(used | ({"news"} if config.NEWS_ENABLED else set())),
             }
-        finally:
-            conn.close()
-
-    def alerts(self):
-        conn = db.connect(self.db_path)
-        try:
-            return self._alerts(conn)
-        finally:
-            conn.close()
-
-    def answer_alert(self, task_id, done):
-        """Complete the task or just dismiss its alert. Return the alerts left."""
-        conn = db.connect(self.db_path)
-        try:
-            if done:
-                tools.run(conn, "complete_task", {"task_id": task_id}, lambda question: False)
-            else:
-                db.dismiss_alert(conn, task_id)
-            return self._alerts(conn)
         finally:
             conn.close()
 
@@ -196,9 +174,6 @@ class Session:
                 db.refuse_memory(conn, fact)
         finally:
             conn.close()
-
-    def _alerts(self, conn):
-        return {"alerts": db.due_alerts(conn, datetime.now(), config.REMINDER_TIME)}
 
     def health(self):
         """Tell whether Ollama is running and has the model."""
@@ -297,8 +272,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(403, {"error": "Pedido recusado."})
         if self.path == "/api/state":
             return self._send_json(200, self.server.session.state())
-        if self.path == "/api/alerts":
-            return self._send_json(200, self.server.session.alerts())
         if self.path == "/api/brief":
             return self._send_json(200, self.server.session.brief.read())
         if self.path == "/api/health":
@@ -321,11 +294,6 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(text, str) or not 0 < len(text.strip()) <= MAX_TEXT:
                     return self._send_json(400, {"error": "Mensagem vazia ou longa demais."})
                 return self._send_events(session.send(text.strip()))
-            if self.path == "/api/alerts":
-                task_id, done = body.get("id"), body.get("done")
-                if type(task_id) is not int or type(done) is not bool:
-                    return self._send_json(400, {"error": "Pedido inválido."})
-                return self._send_json(200, session.answer_alert(task_id, done))
             if self.path == "/api/brief":
                 session.brief.start()
                 return self._send_json(200, session.brief.read())

@@ -3,6 +3,9 @@
 Compared on 2026-12-29 to choose the model for daily use on the laptop. **Decision: keep `qwen3.5:4b`.**
 Only small models were tested, because the laptop has 4 GB of graphics memory.
 
+These numbers are from when Orbit still managed tasks. The sentences about tasks were removed on the same day, so new
+results cannot be compared with these.
+
 ## Results
 
 | Model | Right, of 79 | Median time | Writing speed | File |
