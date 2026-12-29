@@ -274,7 +274,7 @@ def test_state_has_what_the_page_shows(site, monkeypatch):
     conn.close()
     state = json.loads(site.request("GET", "/api/state")[1])
     assert state["hello"].startswith(("Bom", "Boa"))
-    assert state["network"]["points"] == [{"kind": "memories", "id": 1, "label": "Gosta de chá"}]
+    assert state["network"]["points"] == [{"kind": "memories", "id": 1, "label": "Gosta de chá", "words": 3}]
     assert state["capabilities"] == ["memories", "sums"]  # The others are off.
     monkeypatch.setattr(config, "NEWS_ENABLED", True)
     assert "news" in json.loads(site.request("GET", "/api/state")[1])["capabilities"]
@@ -311,7 +311,7 @@ def test_news_are_read_and_rated(site, monkeypatch):
         assert rate(value)[1]["news"][0]["interesting"] is value
     assert rate("sim")[0] == 400
     state = json.loads(site.request("GET", "/api/state")[1])
-    assert {"kind": "news", "id": 1, "label": "Title"} in state["network"]["points"]
+    assert {"kind": "news", "id": 1, "label": "Title", "words": 2} in state["network"]["points"]
 
 
 def test_learned_topics_are_shown_and_forgotten(site, monkeypatch):

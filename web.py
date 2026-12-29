@@ -94,7 +94,6 @@ class Session:
                 "messages": db.recent_messages(conn, config.HISTORY_LIMIT),
                 "memories": db.list_memories(conn),
                 "topics": taste.topics(conn, datetime.now().date()),
-                "actions": summary.recent_actions(conn),
                 "network": network.build(conn, day_of(datetime.now())),
                 "capabilities": sorted(used | ({"news"} if config.NEWS_ENABLED else set())),
             }

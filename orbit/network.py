@@ -8,6 +8,7 @@ from orbit.context import stems
 MAX_POINTS = 120
 MAX_LINKS = 4  # For each point, on top of those between consecutive conversations.
 MAX_LABEL = 60
+HIDDEN = "Conversa antiga"  # Said before something was forgotten: the page gets no word of it.
 
 
 def build(conn, day):
@@ -17,11 +18,13 @@ def build(conn, day):
     word, or when they are conversations that followed each other on the same day.
     """
     points = [_point("memories", m["id"], m["content"]) for m in db.list_memories(conn)]
-    points += [_point("news", item["id"], item["title"]) for item in db.news_of(conn, day)]
+    points += [_point("news", n["id"], n["title"], n["summary"]) for n in db.news_of(conn, day)]
     points = points[:MAX_POINTS]
     talks = db.recent_exchanges(conn, MAX_POINTS - len(points))
     first_talk = len(points)
-    points += [_point("conversations", talk_id, question) for talk_id, _, question in talks]
+    for talk_id, _, question, answer, visible in talks:
+        point = _point("conversations", talk_id, question, answer)
+        points.append(point if visible else {**point, "label": HIDDEN})
 
     links = {
         (first_talk + n, first_talk + n + 1)
@@ -31,14 +34,16 @@ def build(conn, day):
     return {"points": points, "links": sorted(links | _shared_words(points))}
 
 
-def _point(kind, item_id, text):
-    text = " ".join(text.split())
+def _point(kind, item_id, text, rest=""):
+    """Describe something saved. The page draws one spark for each word."""
+    words = text.split()
+    text = " ".join(words)
     label = text if len(text) <= MAX_LABEL else text[: MAX_LABEL - 1] + "…"
-    return {"kind": kind, "id": item_id, "label": label}
+    return {"kind": kind, "id": item_id, "label": label, "words": len(words) + len(rest.split())}
 
 
 def _shared_words(points):
-    subjects = [stems(point["label"]) for point in points]
+    subjects = [set() if p["label"] == HIDDEN else stems(p["label"]) for p in points]
     uses = Counter(stem for found in subjects for stem in found)
     pairs = []
     for a, first in enumerate(subjects):

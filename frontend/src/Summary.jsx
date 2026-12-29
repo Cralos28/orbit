@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { formatDay } from "./api.js";
+import Topics from "./Topics.jsx";
 
 const GREETING = 3.2; // Seconds that the greeting stays.
 const LEAVING = 400; // Milliseconds of the animation of a part that leaves.
@@ -11,7 +12,7 @@ const CHOICES = [
 ];
 
 // The summary of the day, one part at a time. It moves on by itself, and can be paused or skipped.
-export default function Summary({ slot, hello, wait, brief, onRate, onTrail, onFinish }) {
+export default function Summary({ slot, hello, wait, brief, topics, onRate, onForget, onTrail, onFinish }) {
   const [level, setLevel] = useState(-1); // -1 is the greeting.
   const [leaving, setLeaving] = useState(false);
   const [spent, setSpent] = useState(0);
@@ -98,7 +99,7 @@ export default function Summary({ slot, hello, wait, brief, onRate, onTrail, onF
   return (
     <div className="summary">
       <main className={current ? "beside" : ""}>
-        <div className="network" ref={slot} />
+        <div className="slot" ref={slot} />
         {current ? (
           <section
             key={level}
@@ -114,6 +115,7 @@ export default function Summary({ slot, hello, wait, brief, onRate, onTrail, onF
                 {note}
               </p>
             ))}
+            {!current.busy && <Topics topics={topics} onForget={act(onForget)} />}
           </section>
         ) : (
           <div className={`hello ${leaving ? "leaving" : ""}`}>

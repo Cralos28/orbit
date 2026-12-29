@@ -204,11 +204,11 @@ def vectors(conn, model, skip):
 
 
 def recent_exchanges(conn, limit):
-    """Return the (id, day, question) of the last visible exchanges, oldest first."""
+    """Return the (id, day, question, answer, visible) of the last exchanges, oldest first."""
     rows = conn.execute(
-        "SELECT id, date(created_at, 'localtime'), content FROM messages WHERE role = 'user' "
-        f"AND {VISIBLE} "
-        "ORDER BY id DESC LIMIT ?",
+        "SELECT messages.id, date(messages.created_at, 'localtime'), messages.content, a.content, "
+        f"{VISIBLE} FROM messages JOIN messages a ON a.id = messages.id + 1 "
+        "WHERE messages.role = 'user' ORDER BY messages.id DESC LIMIT ?",
         (limit,),
     ).fetchall()
     return rows[::-1]
@@ -332,12 +332,3 @@ def log_action(conn, tool, arguments, result):
             "INSERT INTO actions (tool, arguments, result) VALUES (?, ?, ?)",
             (tool, arguments, result),
         )
-
-
-def logged_actions(conn, limit):
-    """Return the (tool, arguments, result, local time) logged last, newest first."""
-    return conn.execute(
-        "SELECT tool, arguments, result, strftime('%Y-%m-%d %H:%M', created_at, 'localtime') "
-        "FROM actions ORDER BY id DESC LIMIT ?",
-        (limit,),
-    ).fetchall()

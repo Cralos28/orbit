@@ -18,12 +18,13 @@ memories (save, list, delete), confirmation before
 deleting, and a log of every action in the `actions` table.
 
 Also a local web interface in React, with confirmation buttons, action cards, light and dark mode
-and a warning when Ollama is off. It is an assistant more than a chat: what Orbit knows on the left, what it
-did on the right, and a network in the middle. The whole conversation opens in a window.
+and a warning when Ollama is off. It has only Orbit and the conversation: Orbit is in the middle, and goes up when
+the conversation starts. Carlos took out the lists of what it knows and did on 2026-12-29.
 
-The network is real: each point is a memory, an article, an old exchange or a tool that saves nothing. Only
-the points used in the current or last request light up, joined in the order the code used them. Names appear
-only under the mouse. The faint mesh is decoration.
+Orbit is drawn as an irregular sphere, and nothing in it is decoration: each point is a memory, an article, an old
+exchange or a tool that saves nothing, each spark around it is one of its words, and each thread is a link. The
+hidden conversations are points without their text. Only the points used in the current or last request light up,
+joined in the order the code used them. Names appear only under the mouse. It opens while Orbit writes.
 
 Answers appear as they are written, and can be stopped. Actions already done are kept.
 
@@ -61,9 +62,9 @@ first. The user can mark each one as interesting or not.
 
 Orbit learns from those marks, by counting in code the words of the titles and the sites. In each area the first news
 is the one the user should like the most, with the reason, and the second is the newest, so that new subjects still
-appear. Old marks count less. The page lists every topic learned, and each one can be forgotten.
+appear. Old marks count less. The summary lists every topic learned, and each one can be forgotten.
 
-The summary takes the whole page: a greeting (by name, if `USER_NAME` is in `.env`), then the network slides to
+The summary takes the whole page: a greeting (by name, if `USER_NAME` is in `.env`), then Orbit slides to
 the side and one part appears at a time. It moves on by itself, stops while the mouse is over the text, and can
 be paused or skipped. Today the news are the only part.
 
@@ -89,8 +90,8 @@ by name, because it mixed up their numbers.
 
 - `web.py`: local web server, using only the standard library. It answers only its own page
 - `frontend/`: the web page, in React with Vite and plain JavaScript. Theme colours are in
-  `frontend/src/theme.css`, the network is drawn in
-  `frontend/src/drawing.js` and the summary of the day is `frontend/src/Summary.jsx`. Node is only needed to build it
+  `frontend/src/theme.css`, Orbit is drawn in
+  `frontend/src/drawing.js`, the conversation is `frontend/src/Chat.jsx` and the summary of the day is `frontend/src/Summary.jsx`. Node is only needed to build it
 - `static/`: the built page, served by `web.py`. Never edit it by hand; commit it with `frontend/`,
   so the Raspberry Pi does not need Node
 - `main.py`: terminal interface
@@ -103,7 +104,7 @@ by name, because it mixed up their numbers.
   One that sends data outside needs an `enabled` function and stays off by default
 - `orbit/network.py`: the points of the network, and the links between those that share words or were
   said one after the other
-- `orbit/summary.py`: the greeting and the list of what Orbit did, written by the code
+- `orbit/summary.py`: the greeting, written by the code
 - `orbit/news.py`: the sites of each area, reading their feeds and summarising one article
 - `orbit/brief.py`: prepares the news of the day in the background
 - `orbit/suggest.py`: finds a fact in a message that may be worth remembering, and a memory that a new one makes false.
@@ -185,6 +186,7 @@ v1.0.0 is released: chat, tasks, reminders, memories, confirmations, web page an
 12. ~~**Forget only what was asked**~~ (done): deleting a memory hid all the earlier conversations.
     With steps 10 to 12, `qwen3.5:4b`: 59 of 62 sentences (median 4.7 s). Connecting to `localhost` on Windows took
     2 seconds after a pause, so `orbit/config.py` uses `127.0.0.1`.
+13. ~~**Simple page**: only Orbit and the conversation.~~ (done)
 
 Not to copy from OpenJarvis, compared on 2026-12-28: its web server confirms actions by itself, and its email agent lets
 the model decide which actions need no approval.

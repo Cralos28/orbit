@@ -2,14 +2,12 @@
 :root {
   --font: "Segoe UI", system-ui, sans-serif;
   --font-tech: "Cascadia Mono", Consolas, ui-monospace, monospace;
-  --radius: 4px;
   --danger: #b3261e;
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
   --background: #0b0812;
-  --sidebar: #110c1c;
   --surface: #181126;
   --text: #eeeaf6;
   --muted: #a096b5;
@@ -24,7 +22,6 @@
 :root[data-theme="light"] {
   color-scheme: light;
   --background: #f8f6fc;
-  --sidebar: #efeaf8;
   --surface: #ffffff;
   --text: #170f28;
   --muted: #61557a;

@@ -8,7 +8,8 @@ computer. Only the weather, web search and news, all off by default, go outside.
 
 - Chats in European Portuguese, in the browser or the terminal. Answers appear as they are written
   and can be stopped.
-- Shows your memories and old conversations as a network, and lights up the ones it uses to answer.
+- Draws what it keeps: each point is a memory, an article or an old conversation, and each spark is one of its
+  words. The ones it uses to answer light up.
 - Remembers facts you ask it to remember, and forgets them when you ask. On the web page, it also asks
   if it should remember something lasting you mention. It never saves it without your yes.
   When a new fact contradicts an old one, it asks if it should replace it.

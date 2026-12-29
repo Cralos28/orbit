@@ -13,8 +13,8 @@ export default function Confirmation({ data, onAnswer }) {
   }, [data.seconds]);
 
   return (
-    <section className="confirmation" role="alertdialog" aria-labelledby="question">
-      <p id="question">{data.question}</p>
+    <section className="question" role="alertdialog" aria-labelledby="asked">
+      <p id="asked">{data.question}</p>
       <button type="button" ref={cancel} onClick={() => onAnswer(false)}>
         Cancelar
       </button>

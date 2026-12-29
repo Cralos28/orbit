@@ -3,10 +3,12 @@ import { useEffect, useRef } from "react";
 import { toolPoints } from "./capabilities.js";
 import Drawing from "./drawing.js";
 
-// Fills its parent, behind everything else. The sphere goes to the place of the element in `slot`.
-export default function Network({ slot, network, trail, status, theme, enabled }) {
+// Fills its parent, behind everything else. Orbit goes to the place of the element in `slot`.
+// `written` is how many letters of the answer are already on the page.
+export default function Network({ slot, network, trail, status, written, theme, enabled }) {
   const canvas = useRef(null);
   const drawing = useRef(null);
+  const before = useRef(0);
 
   useEffect(() => {
     drawing.current = new Drawing(canvas.current, slot);
@@ -21,6 +23,10 @@ export default function Network({ slot, network, trail, status, theme, enabled }
   useEffect(() => {
     drawing.current.status = status;
   }, [status]);
+  useEffect(() => {
+    if (written > before.current) drawing.current.speak(written - before.current);
+    before.current = written;
+  }, [written]);
   useEffect(() => drawing.current.readColours(), [theme]);
 
   useEffect(() => {
@@ -36,6 +42,5 @@ export default function Network({ slot, network, trail, status, theme, enabled }
     };
   }, []);
 
-  // The lists say the same in text.
   return <canvas ref={canvas} aria-hidden="true" />;
 }

@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { dayOf, request, stream } from "./api.js";
-import { nameOf } from "./capabilities.js";
-import Caption from "./Caption.jsx";
-import Conversation from "./Conversation.jsx";
+import { doingOf } from "./capabilities.js";
+import Chat from "./Chat.jsx";
 import Network from "./Network.jsx";
-import { Done, Known } from "./Panels.jsx";
 import Summary from "./Summary.jsx";
 
 const HEALTH_INTERVAL = 30_000;
@@ -14,13 +12,11 @@ const BRIEF_HOUR = 6; // The summary of the day is not shown before this.
 const LEFT_OPEN = 60_000; // After this, somebody may not be looking at the page.
 const EMPTY = {
   hello: "",
-  memories: [],
   topics: [],
-  actions: [],
   network: { points: [], links: [] },
   capabilities: [],
 };
-const NOTHING = { question: "", answer: "", cards: [], trail: [], error: false };
+const NOTHING = { answer: "", trail: [] };
 const NO_NEWS = { news: [], working: false, notes: [] };
 
 // Private windows may refuse to save things. The page still works.
@@ -43,15 +39,15 @@ function remember(name, value) {
 export default function App() {
   const [saved, setSaved] = useState(EMPTY); // What is in the database.
   const [messages, setMessages] = useState([]);
-  const [turn, setTurn] = useState(NOTHING); // The request being answered, or the last one.
+  const [turn, setTurn] = useState(NOTHING); // What is being written, and the path of the last request.
   const [confirmation, setConfirmation] = useState(null);
   // loading, idle, thinking, stopping or confirming
   const [status, setStatus] = useState("loading");
-  const [health, setHealth] = useState({ model: "", problem: null });
+  const [problem, setProblem] = useState(null);
   const [theme, setTheme] = useState(() => (recall("theme") === "light" ? "light" : "dark"));
   const [brief, setBrief] = useState(NO_NEWS); // The news of the day.
   const [text, setText] = useState("");
-  const [talking, setTalking] = useState(false); // The conversation is open.
+  const [talking, setTalking] = useState(false); // The conversation has started.
   const [now, setNow] = useState(() => new Date());
   const [summary, setSummary] = useState(null); // Its settings, while it is open.
   const [summaryTrail, setSummaryTrail] = useState([]);
@@ -64,20 +60,18 @@ export default function App() {
 
   const loadState = useCallback(async () => {
     const state = await request("/api/state");
-    if (!state.error) setSaved(state);
+    if (state.error) setProblem(state.error);
+    else setSaved(state);
     return state;
   }, []);
 
   const checkHealth = useCallback(async () => {
     const result = await request("/api/health");
-    setHealth((current) =>
-      result.error ? { ...current, problem: result.error } : result
-    );
+    setProblem(result.error ?? result.problem);
   }, []);
 
   useEffect(() => {
     loadState().then((state) => {
-      setTurn({ ...NOTHING, answer: state.error ?? `${state.hello} Em que te posso ajudar?`, error: Boolean(state.error) });
       setMessages(state.messages ?? []);
       setStatus("idle");
     });
@@ -109,16 +103,11 @@ export default function App() {
     async (alone) => {
       const [state, result] = await Promise.all([loadState(), request("/api/brief", {})]);
       if (!result.error) setBrief(result);
-      if (state.error) return setTurn({ ...NOTHING, answer: state.error, error: true });
+      if (state.error) return;
       setSummary({ wait: alone && performance.now() > LEFT_OPEN });
     },
     [loadState]
   );
-
-  function closeSummary() {
-    setSummary(null);
-    setTurn({ ...NOTHING, answer: "Estou aqui se precisares." });
-  }
 
   // Show the summary the first time each day, also when the page was left open during the night.
   const hasNews = saved.capabilities.includes("news"); // Without news there is nothing to show.
@@ -180,7 +169,6 @@ export default function App() {
         setTurn((current) => ({ ...current, trail: extend(current.trail, event.use) }));
       } else if (event.action) {
         add({ role: "action", action: event.action });
-        setTurn((current) => ({ ...current, cards: [...current.cards, event.action] }));
         loadState(); // Show the new memory right away.
       } else if (event.confirm) {
         setConfirmation(event.confirm);
@@ -190,7 +178,7 @@ export default function App() {
         const error = Boolean(event.error);
         const content = event.error ?? event.answer;
         add({ role: error ? "error" : "assistant", content });
-        setTurn((current) => ({ ...current, answer: content, error }));
+        setTurn((current) => ({ ...current, answer: "" }));
         if (error) checkHealth();
       }
     }
@@ -207,7 +195,8 @@ export default function App() {
     latest.current++;
     setSuggestion(null);
     add({ role: "user", content: question });
-    setTurn({ ...NOTHING, question });
+    setTalking(true);
+    setTurn(NOTHING);
     exchange("/api/messages", { text: question });
   }
 
@@ -222,79 +211,72 @@ export default function App() {
   }
 
   const working = status === "thinking" || status === "stopping";
+  const view = summary ? "in-summary" : talking ? "talking" : "";
   return (
-    <div className={`app ${summary ? "in-summary" : ""}`}>
+    <div className={`app ${view}`}>
+      <Network
+        slot={slot}
+        network={saved.network}
+        trail={summary ? summaryTrail : turn.trail}
+        status={summary && summaryTrail.length ? "thinking" : status}
+        written={turn.answer.length}
+        theme={theme}
+        enabled={saved.capabilities}
+      />
       <header>
-        <h1>Orbit</h1>
-        <p>
-          <strong>{now.toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" })}</strong>{" "}
-          {now.toLocaleDateString("pt-PT", { weekday: "long", day: "numeric", month: "long" })}
-        </p>
+        <h1 className="hidden-label">Orbit</h1>
         {summary ? (
-          <button className="skip" onClick={closeSummary}>
-            Saltar resumo
-          </button>
+          <button onClick={() => setSummary(null)}>Saltar resumo</button>
         ) : (
           <>
-            <p className="state">{describe(status, turn)}</p>
+            {hasNews && (
+              <button onClick={() => showSummary(false)} disabled={status !== "idle"}>
+                Resumo do dia
+              </button>
+            )}
             <button onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
               {theme === "dark" ? "Tema claro" : "Tema escuro"}
             </button>
           </>
         )}
       </header>
+      {problem && (
+        <p className="problem" role="status">
+          {problem}
+        </p>
+      )}
 
-      <div className="notices">
-        {health.problem && (
-          <p className="problem" role="status">
-            {health.problem}
-          </p>
-        )}
-      </div>
-
-      <div className="stage">
-        <Network
+      {summary ? (
+        <Summary
           slot={slot}
-          network={saved.network}
-          trail={summary ? summaryTrail : turn.trail}
-          status={summary && summaryTrail.length ? "thinking" : status}
-          theme={theme}
-          enabled={saved.capabilities}
+          hello={saved.hello}
+          wait={summary.wait}
+          brief={brief}
+          topics={saved.topics}
+          onRate={rate}
+          onForget={forget}
+          onTrail={setSummaryTrail}
+          onFinish={() => setSummary(null)}
         />
-        {summary ? (
-          <Summary
-            slot={slot}
-            hello={saved.hello}
-            wait={summary.wait}
-            brief={brief}
-            onRate={rate}
-            onTrail={setSummaryTrail}
-            onFinish={closeSummary}
-          />
-        ) : (
-          <div className="columns">
-            <Known memories={saved.memories} topics={saved.topics} onForget={forget} />
-            <main>
-              <div className="network" ref={slot} />
-              <Caption
-                {...turn}
-                status={status}
-                confirmation={confirmation}
-                onConfirm={answerConfirmation}
-                suggestion={suggestion}
-                onSuggestion={answerSuggestion}
-              />
-            </main>
-            <Done actions={saved.actions} now={now} />
-          </div>
-        )}
-      </div>
-
-      {!summary && (
-        <footer>
+      ) : (
+        <main>
+          <div className="slot" ref={slot} />
+          {talking ? (
+            <Chat
+              messages={messages}
+              doing={working ? describe(status, turn) : ""}
+              answer={turn.answer}
+              confirmation={confirmation}
+              onConfirm={answerConfirmation}
+              suggestion={suggestion}
+              onSuggestion={answerSuggestion}
+            />
+          ) : (
+            <h2>{saved.hello && `${saved.hello} Em que posso ajudar?`}</h2>
+          )}
           <form onSubmit={submit}>
             <label htmlFor="text" className="hidden-label">
-              Do que precisas?
+              Fala com o Orbit
             </label>
             <input
               id="text"
@@ -303,7 +285,7 @@ export default function App() {
               onChange={(event) => setText(event.target.value)}
               maxLength={4000}
               autoComplete="off"
-              placeholder="Do que precisas?"
+              placeholder="Fala com o Orbit"
             />
             {working ? (
               <button key="stop" type="button" onClick={stop} disabled={status === "stopping"}>
@@ -311,24 +293,12 @@ export default function App() {
               </button>
             ) : (
               <button key="send" className="primary" disabled={status !== "idle"}>
-                Pedir
+                Enviar
               </button>
             )}
           </form>
-          <p>
-            {health.model}{" "}
-            {hasNews && (
-              <button type="button" onClick={() => showSummary(false)} disabled={status !== "idle"}>
-                Resumo do dia
-              </button>
-            )}
-            <button type="button" onClick={() => setTalking(true)}>
-              Ver a conversa
-            </button>
-          </p>
-        </footer>
+        </main>
       )}
-      {talking && <Conversation messages={messages} onClose={() => setTalking(false)} />}
     </div>
   );
 }
@@ -340,11 +310,9 @@ function extend(trail, { capability, ids }) {
   return [...trail.slice(0, -1), { capability, ids: [...new Set([...last.ids, ...ids])] }];
 }
 
+// What Orbit is doing, until it starts to write.
 function describe(status, { answer, trail }) {
-  if (status === "loading") return "a ligar";
-  if (status === "idle") return "pronto";
-  if (status === "confirming") return "à espera da tua decisão";
   if (status === "stopping") return "a parar";
-  if (answer) return "a responder";
-  return trail.length ? `a usar: ${nameOf(trail.at(-1).capability).toLowerCase()}` : "a pensar";
+  if (answer) return "";
+  return (trail.length && doingOf(trail.at(-1).capability)) || "a pensar";
 }
