@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from orbit import agent, config, db, search
+from orbit import agent, config, db, search, tools
 
 
 def step(tool, **arguments):
@@ -47,10 +47,12 @@ class FakeClient:
     def __init__(self, *replies):
         self.replies = list(replies)
         self.requests = []
+        self.formats = []
 
     def chat(self, model, messages, format, options, think, stream):
         assert stream
         self.requests.append(list(messages))
+        self.formats.append(format)
         if not self.replies:
             raise httpx.ConnectError("off")
         text = self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
@@ -161,12 +163,53 @@ def test_cards_describe_only_what_was_done(conn):
         "Feito.",
     )
     cards = []
-    ask(client, conn, "várias coisas", no, cards.append)
+    ask(client, conn, "várias coisas, e lembra-te que gosto de chá", no, cards.append)
     assert cards == [
         {"label": "Tarefa criada", "text": "Luz", "due_date": None, "due_time": None},
         {"label": "Tarefa concluída", "text": "Gás", "due_date": "2099-01-02", "due_time": None},
         {"label": "Memória guardada", "text": "Gosta de chá", "due_date": None, "due_time": None},
     ]
+
+
+@pytest.mark.parametrize("text", [
+    "Lembra-te que gosto de chá",
+    "Gosto de chá, toma nota.",
+    "Não te esqueças que gosto de chá",
+    "Fica a saber que gosto de chá",
+    "Quero que guardes isto: gosto de chá",
+    "Esquece que gosto de café, agora gosto de chá",
+])
+def test_a_memory_is_saved_when_the_user_asks(conn, text):
+    client = FakeClient(step("save_memory", content="Gosta de chá"), step("reply"), "Está bem.")
+    ask(client, conn, text, no)
+    assert [memory["content"] for memory in db.list_memories(conn)] == ["Gosta de chá"]
+
+
+@pytest.mark.parametrize("text", [
+    "Gosto de chá",
+    "Gosto de chá, qual compro?",
+    "Gosto de chá, lembra-me de comprar",
+    "Gosto de chá, queria saber qual é o melhor",
+    "Gosto de chá, levo guarda-chuva para o ir comprar?",
+])
+def test_the_model_cannot_save_a_memory_by_itself(text):
+    assert not agent.ASKED_TO_REMEMBER.search(text)
+
+
+def test_saving_is_only_offered_when_the_user_asks(conn):
+    def offered(may_save):
+        options = tools.step_schema(conn, may_save)["anyOf"]
+        return {option["properties"]["tool"]["const"] for option in options}
+
+    assert offered(True) - offered(False) == {"save_memory"}
+    assert tools.REPLY in offered(False)
+
+
+def test_the_step_after_a_fact_cannot_save_it(conn):
+    for text, offered in (("Gosto de chá", False), ("Lembra-te que gosto de chá", True)):
+        client = FakeClient(step("reply"), "Está bem.")
+        ask(client, conn, text, no)
+        assert ('"save_memory"' in json.dumps(client.formats[0])) == offered
 
 
 def test_no_card_for_a_deletion_or_a_refusal(conn):

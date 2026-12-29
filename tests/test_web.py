@@ -361,3 +361,79 @@ def test_other_sites_cannot_start_the_news(site, monkeypatch):
     monkeypatch.setattr(site.session.brief, "start", lambda: pytest.fail("started"))
     assert site.request("POST", "/api/brief", {}, Origin="https://evil.pt")[0].status == 403
     assert site.request("GET", "/api/brief")[0].status == 200
+
+
+@pytest.fixture
+def facts(site, monkeypatch):
+    """Messages are answered, and each one tells the fact that is its own text."""
+    seen = []
+
+    def find(client, text, known, interrupted):
+        seen.append(list(known))
+        return None if text in known else text
+
+    monkeypatch.setattr(web.suggest, "find", find)
+    site.script(lambda client, conn, text, page: "Certo")
+    return seen
+
+
+def suggestion(site):
+    return site.post("/api/suggestion", {})[1]["suggestion"]
+
+
+def test_a_fact_is_saved_only_after_a_yes(site, facts):
+    assert suggestion(site) is None  # Nothing was said yet.
+    site.post("/api/messages", {"text": "É canhoto"})
+    found = suggestion(site)
+    assert found["fact"] == "É canhoto"
+    assert suggestion(site) is None  # Each message is searched only once.
+    assert json.loads(site.request("GET", "/api/state")[1])["memories"] == []
+
+    answer = {"id": found["id"], "accepted": True}
+    status, state = site.post("/api/suggestion/answer", answer)
+    assert (status, [memory["content"] for memory in state["memories"]]) == (200, ["É canhoto"])
+    assert site.post("/api/suggestion/answer", answer)[0] == 409
+
+
+def test_a_refused_fact_is_not_suggested_again(site, facts):
+    site.post("/api/messages", {"text": "É canhoto"})
+    answer = {"id": suggestion(site)["id"], "accepted": False}
+    assert site.post("/api/suggestion/answer", answer)[1]["memories"] == []
+    site.post("/api/messages", {"text": "É canhoto"})
+    assert suggestion(site) is None
+    assert facts[-1] == ["É canhoto"]
+
+
+def test_a_new_message_drops_the_suggestion(site, facts):
+    site.post("/api/messages", {"text": "É canhoto"})
+    old = suggestion(site)
+    site.post("/api/messages", {"text": "Tem um cão"})
+    assert site.post("/api/suggestion/answer", {"id": old["id"], "accepted": True})[0] == 409
+    assert site.post("/api/suggestion/answer", {"id": old["id"], "accepted": "sim"})[0] == 400
+
+
+def test_no_suggestion_after_using_memories_or_stopping(site, facts):
+    def forget(client, conn, text, page):
+        page.show_use("memories", [1])
+        return "Certo"
+
+    site.script(forget)
+    site.post("/api/messages", {"text": "Esquece que sou canhoto"})
+    assert suggestion(site) is None
+
+    def stop(client, conn, text, page):
+        site.session.stop()
+        return "Parei"
+
+    site.script(stop)
+    site.post("/api/messages", {"text": "Sou canhoto"})
+    assert suggestion(site) is None
+
+
+def test_without_ollama_there_is_no_suggestion(site, facts, monkeypatch):
+    def off(*args):
+        raise ConnectionError
+
+    monkeypatch.setattr(web.suggest, "find", off)
+    site.post("/api/messages", {"text": "Sou canhoto"})
+    assert suggestion(site) is None

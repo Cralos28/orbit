@@ -137,7 +137,7 @@ def test_actions_are_logged_including_refusals_and_errors(conn):
 def schema_options(conn):
     return {
         option["properties"]["tool"]["const"]: option["properties"]["arguments"]
-        for option in tools.step_schema(conn)["anyOf"]
+        for option in tools.step_schema(conn, may_save=True)["anyOf"]
     }
 
 

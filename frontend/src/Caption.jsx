@@ -4,7 +4,17 @@ import Confirmation from "./Confirmation.jsx";
 const LONG = 180;
 
 // What Orbit is saying now, instead of a list of messages.
-export default function Caption({ question, answer, cards, status, error, confirmation, onConfirm }) {
+export default function Caption({
+  question,
+  answer,
+  cards,
+  status,
+  error,
+  confirmation,
+  onConfirm,
+  suggestion,
+  onSuggestion,
+}) {
   const writing = status === "thinking" || status === "stopping";
   return (
     <div className="caption">
@@ -22,6 +32,19 @@ export default function Caption({ question, answer, cards, status, error, confir
       ))}
       {confirmation && (
         <Confirmation key={confirmation.id} data={confirmation} onAnswer={onConfirm} />
+      )}
+      {suggestion && (
+        <section className="suggestion" role="status">
+          <p>
+            Queres que me lembre disto? <strong>{suggestion.fact}</strong>
+          </p>
+          <button type="button" onClick={() => onSuggestion(true)}>
+            Sim
+          </button>
+          <button type="button" onClick={() => onSuggestion(false)}>
+            Não
+          </button>
+        </section>
       )}
     </div>
   );

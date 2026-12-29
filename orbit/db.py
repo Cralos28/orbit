@@ -49,6 +49,9 @@ CREATE TABLE IF NOT EXISTS forgotten_topics (
     topic TEXT PRIMARY KEY,
     news_id INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS refused_memories (
+    content TEXT PRIMARY KEY
+);
 """
 
 # Index of the words in `messages`, ignoring accents. The trigger keeps it up to date.
@@ -224,6 +227,16 @@ def save_memory(conn, content):
 def list_memories(conn):
     rows = conn.execute("SELECT id, content FROM memories ORDER BY id")
     return [{"id": i, "content": content} for i, content in rows]
+
+
+def refuse_memory(conn, content):
+    """Keep a suggestion the user refused, so that it is not made again."""
+    with conn:
+        conn.execute("INSERT OR IGNORE INTO refused_memories VALUES (?)", (content,))
+
+
+def refused_memories(conn):
+    return [content for content, in conn.execute("SELECT content FROM refused_memories")]
 
 
 def completed_tasks(conn, limit=5):

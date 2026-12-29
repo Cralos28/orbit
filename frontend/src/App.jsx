@@ -60,6 +60,8 @@ export default function App() {
   const [now, setNow] = useState(() => new Date());
   const [summary, setSummary] = useState(null); // The tasks it shows, while it is open.
   const [summaryTrail, setSummaryTrail] = useState([]);
+  const [suggestion, setSuggestion] = useState(null); // A fact that Orbit could remember.
+  const latest = useRef(0); // Tells apart the suggestions of older messages.
   const input = useRef(null);
   const slot = useRef(null); // Where the network is drawn.
 
@@ -159,6 +161,19 @@ export default function App() {
     loadState(); // Show what was learned from it.
   }
 
+  // After the answer, so that it is never delayed.
+  async function lookForMemory() {
+    const asked = ++latest.current;
+    const { suggestion } = await request("/api/suggestion", {});
+    if (suggestion && asked === latest.current) setSuggestion(suggestion);
+  }
+
+  async function answerSuggestion(accepted) {
+    setSuggestion(null);
+    const state = await request("/api/suggestion/answer", { id: suggestion.id, accepted });
+    if (!state.error) setSaved(state);
+  }
+
   async function forget(topic) {
     const state = await request("/api/topics/forget", { topic });
     if (!state.error) setSaved(state);
@@ -191,6 +206,7 @@ export default function App() {
     await loadState();
     check();
     setStatus("idle");
+    lookForMemory();
   }
 
   function submit(event) {
@@ -198,6 +214,8 @@ export default function App() {
     const question = text.trim();
     if (!question || status !== "idle") return;
     setText("");
+    latest.current++;
+    setSuggestion(null);
     add({ role: "user", content: question });
     setTurn({ ...NOTHING, question });
     exchange("/api/messages", { text: question });
@@ -286,6 +304,8 @@ export default function App() {
                 status={status}
                 confirmation={confirmation}
                 onConfirm={answerConfirmation}
+                suggestion={suggestion}
+                onSuggestion={answerSuggestion}
               />
             </main>
             <Done

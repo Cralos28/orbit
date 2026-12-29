@@ -15,6 +15,14 @@ MAX_ROUNDS = 10
 CONDITION = re.compile(r"(^|[,;:.?!]\s*|\b(e|mas|só|vê|ver)\s+)se\b|\bcaso\b", re.IGNORECASE)
 # "Já comprei", but not "já não preciso".
 ALREADY_DONE = re.compile(r"\bjá\s+(?!não\b)\w", re.IGNORECASE)
+# "Lembra-te que", "toma nota" or "esquece que moro em Braga, agora moro em Viseu", but not
+# "lembra-me de", which asks for a task.
+ASKED_TO_REMEMBER = re.compile(
+    r"\b(lembr(a|es|ar)|record(a|es|ar)|memori[zs]\w*|anot(a|es|ar)|apont(a|es|ar)"
+    r"|regist(a|es|ar)|guard(a|es|ar)|grav(a|es|ar)|tom\w+ nota|a saber|saibas|esque[cç]\w*"
+    r"|memórias?)\b(?!-(me de|chuva|roupa)\b)",
+    re.IGNORECASE,
+)
 # What usually separates several requests in one message.
 SEVERAL = re.compile(r"[,;:.?!]\s+\w|\be\b", re.IGNORECASE)
 CHECK_CONDITION = (
@@ -136,8 +144,10 @@ class Turn:
         without calling anything. Forcing a JSON choice at each step avoids that.
         """
         already_called = set()
+        # The user decides what is remembered. The page offers the rest after the answer.
+        may_save = bool(ASKED_TO_REMEMBER.search(self.question))
         for _ in range(MAX_ROUNDS):
-            step = "".join(self._chat(STEP_OPTIONS, tools.step_schema(self.conn)))
+            step = "".join(self._chat(STEP_OPTIONS, tools.step_schema(self.conn, may_save)))
             try:
                 choice = json.loads(step)
                 name, arguments = choice["tool"], tools.read_ids(choice["arguments"])

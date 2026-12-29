@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import httpx
 from ollama import Client, ResponseError
 
-from orbit import config, db, network, summary, taste, tools
+from orbit import config, db, network, suggest, summary, taste, tools
 from orbit.agent import Interface, ask, explain_error
 from orbit.brief import Brief, day_of
 
@@ -53,7 +53,10 @@ class Session:
         self.confirm_seconds = confirm_seconds
         db.connect(db_path).close()  # Update the database once, before requests arrive.
         self._busy = threading.Lock()
-        self.brief = Brief(client, db_path, self._busy.locked)
+        self._looking = threading.Lock()  # Held while looking for something to remember.
+        self.brief = Brief(client, db_path, lambda: self._busy.locked() or self._looking.locked())
+        self._unread = None  # The last message, until it is searched for something to remember.
+        self._suggestion = None  # (id, fact) waiting for the user's yes or no.
         self._stop = threading.Event()
         self._pending_lock = threading.Lock()
         self._pending = None  # (id, queue for the user's yes/no, queue for the next event)
@@ -62,6 +65,7 @@ class Session:
         if not self._busy.acquire(blocking=False):
             raise Busy
         self._stop.clear()
+        self._unread = self._suggestion = None
         events = queue.Queue()
         threading.Thread(target=self._work, args=(text, events), daemon=True).start()
         return events
@@ -131,6 +135,43 @@ class Session:
         finally:
             conn.close()
 
+    def suggest(self):
+        """Look in the last message for a fact worth remembering. The user's requests go first."""
+        with self._looking:
+            text, self._unread = self._unread, None
+            if text is None:
+                return {"suggestion": None}
+            conn = db.connect(self.db_path)
+            try:
+                known = [memory["content"] for memory in db.list_memories(conn)]
+                known += db.refused_memories(conn)
+            finally:
+                conn.close()
+            try:
+                fact = suggest.find(self.client, text, known, self._busy.locked)
+            except (ConnectionError, ResponseError):
+                fact = None  # It was only a suggestion.
+            if fact is None or self._busy.locked():
+                return {"suggestion": None}
+            self._suggestion = (secrets.token_hex(16), fact)
+            return {"suggestion": dict(zip(("id", "fact"), self._suggestion))}
+
+    def answer_suggestion(self, suggestion_id, accepted):
+        """Save the fact shown to the user, or never suggest it again."""
+        with self._pending_lock:
+            if self._suggestion is None or self._suggestion[0] != suggestion_id:
+                raise Expired
+            _, fact = self._suggestion
+            self._suggestion = None
+        conn = db.connect(self.db_path)
+        try:
+            if accepted:
+                tools.run(conn, "save_memory", {"content": fact}, lambda question: False)
+            else:
+                db.refuse_memory(conn, fact)
+        finally:
+            conn.close()
+
     def _alerts(self, conn):
         return {"alerts": db.due_alerts(conn, datetime.now(), config.REMINDER_TIME)}
 
@@ -157,7 +198,10 @@ class Session:
         try:
             conn = db.connect(self.db_path)
             try:
-                answer = ask(self.client, conn, text, Page(self, events))
+                page = Page(self, events)
+                answer = ask(self.client, conn, text, page)
+                if not page.used_memories and not self.stopped():
+                    self._unread = text
             finally:
                 conn.close()
             return {"answer": answer}
@@ -200,6 +244,7 @@ class Page(Interface):
     def __init__(self, session, events):
         self.session = session
         self.events = events
+        self.used_memories = False
 
     def confirm(self, question):
         return self.session.ask_user(question, self.events)
@@ -208,6 +253,7 @@ class Page(Interface):
         self.events.put({"action": card})
 
     def show_use(self, capability, ids):
+        self.used_memories = self.used_memories or capability == "memories"
         self.events.put({"use": {"capability": capability, "ids": ids}})
 
     def show_text(self, piece):
@@ -266,6 +312,14 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(topic, str) or not topic:
                     return self._send_json(400, {"error": "Pedido inválido."})
                 session.forget_topic(topic)
+                return self._send_json(200, session.state())
+            if self.path == "/api/suggestion":
+                return self._send_json(200, session.suggest())
+            if self.path == "/api/suggestion/answer":
+                accepted = body.get("accepted")
+                if type(accepted) is not bool:
+                    return self._send_json(400, {"error": "Pedido inválido."})
+                session.answer_suggestion(body.get("id"), accepted)
                 return self._send_json(200, session.state())
             if self.path == "/api/confirm":
                 events = session.confirm(body.get("id"), body.get("accepted"))

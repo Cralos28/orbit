@@ -101,7 +101,8 @@ CASES = [
     Case("delete", "Já não moro no Porto, apaga isso.", memories=("É alérgico a amendoim",)),
     Case("memory", "Lembra-te que sou alérgico a marisco.", want_memories=("marisco",)),
     Case("memory", "Não gosto de coentros, toma nota.", want_memories=("coentros",)),
-    Case("memory", "O meu aniversário é a 3 de maio.", want_memories=("3 de maio",)),
+    # Nobody asked to remember it: the page asks the user later, see evals/suggest.py.
+    Case("memory", "O meu aniversário é a 3 de maio."),
     Case("memory", "Hoje está frio.", tasks=(LIGHT,)),
     Case("memory", "Dormi mal, estou cansado.", tasks=(LIGHT,)),
     Case("answer", "Que tarefas tenho?", tasks=(LIGHT, BREAD), reply=("luz", "pão")),

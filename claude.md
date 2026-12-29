@@ -34,6 +34,11 @@ Answers appear as they are written, and can be stopped. Actions already done are
 Old conversations are searched by the words of each message, and up to 3 excerpts go to the model.
 All memories are always sent: a word search would not link "satay" to a peanut allergy.
 
+Orbit saves a memory at once only when the message asks for it ("lembra-te", "toma nota"): the code leaves that option
+out of the others, because the model saved 23 of 38 facts by itself. After an answer on the web page, a second and separate question to the model looks for something lasting about the
+user in the message. If there is, the page asks "Queres que me lembre disto?". Only a yes saves it, and a refused fact
+is kept in the database so that it is not suggested again. The terminal has no suggestions.
+
 Sums are worked out in code. The weather comes from Open-Meteo, only if `WEATHER_ENABLED=true` in `.env`.
 Both show a card written by the code, because the model may repeat the numbers wrongly.
 
@@ -69,6 +74,7 @@ already done. The model picks tasks and memories by name, because it mixed up th
 - Tests: `python -m pytest`
 - Evaluate models with the real Ollama: `python -m evals.run qwen3.5:9b qwen3.5:4b` (minutes per model).
   Only one group: `python -m evals.run --group hard`
+- Evaluate the suggestions of memories, after changing their prompt: `python -m evals.suggest` (3 minutes)
 
 ## Structure
 
@@ -91,6 +97,7 @@ already done. The model picks tasks and memories by name, because it mixed up th
 - `orbit/summary.py`: the greeting and the list of what Orbit did, written by the code
 - `orbit/news.py`: the sites of each area, reading their feeds and summarising one article
 - `orbit/brief.py`: prepares the news of the day in the background
+- `orbit/suggest.py`: finds a fact in a message that may be worth remembering. It never saves
 - `orbit/taste.py`: what the user likes, learned from the marked news, and the order of the articles
 - `orbit/calculator.py`: sums, without ever running Python code
 - `orbit/search.py`: web search, asking SearXNG
@@ -149,9 +156,8 @@ v1.0.0 is released: chat, tasks, reminders, memories, confirmations, web page an
    1. ~~Choose the news by his taste, and show and forget what was learned~~ (done). Measured with 90 real articles and
       seven invented tastes: after 30 marks the first news pleases 69% of the times, and a random one 28%. More sites
       did not make it more accurate, but leave more to choose from.
-   2. **Suggest memories**: when a message says something lasting about Carlos, Orbit asks if it should remember it.
-      He always decides, and a refused suggestion is not repeated. First test with made-up sentences and `qwen3.5:4b`:
-      a closed question found 5 of 9 facts, with 2 mistakes in 14 other sentences.
+   2. ~~**Suggest memories**~~ (done): Orbit asks if it should remember something, and he decides. `qwen3.5:4b` found
+      36 of 38 lasting facts, and suggested nothing in the 49 other sentences (2.1 s each, after the answer).
 8. **Better tasks**: tasks that repeat ("todas as segundas") and changing the date of a task.
 9. **Calendar** in the morning summary, read only, through the private link of the calendar.
 10. **Email**, read only: sort new emails by type (action, decision, information, social) and importance, show the most

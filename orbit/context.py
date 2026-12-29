@@ -1,6 +1,7 @@
 """Choose what the model sees: recent messages, and older ones about the same subject."""
 
 import re
+import unicodedata
 
 from orbit import config, db
 
@@ -29,6 +30,12 @@ def subject_words(text):
     """Return the words worth searching for."""
     words = re.findall(r"\w+", text.lower())
     return [w for w in dict.fromkeys(words) if len(w) > 2 and w not in COMMON_WORDS]
+
+
+def stem(word):
+    """Return the start of a word without accents, so that "consultas" also matches "consulta"."""
+    plain = unicodedata.normalize("NFD", word)
+    return "".join(letter for letter in plain if not unicodedata.combining(letter))[:5]
 
 
 def build_history(conn, text, system_prompt):

@@ -1,10 +1,9 @@
 """The network on the web page. Every point is something saved in the database."""
 
-import unicodedata
 from collections import Counter
 
 from orbit import db
-from orbit.context import subject_words
+from orbit.context import stem, subject_words
 
 MAX_POINTS = 120
 MAX_LINKS = 4  # For each point, on top of those between consecutive conversations.
@@ -40,7 +39,7 @@ def _point(kind, item_id, text):
 
 
 def _shared_words(points):
-    stems = [{_stem(word) for word in subject_words(point["label"])} for point in points]
+    stems = [{stem(word) for word in subject_words(point["label"])} for point in points]
     uses = Counter(stem for found in stems for stem in found)
     pairs = []
     for a, first in enumerate(stems):
@@ -54,9 +53,3 @@ def _shared_words(points):
             links.add((a, b))
             count.update((a, b))
     return links
-
-
-def _stem(word):
-    """Return the start of a word without accents, so that "consultas" also matches "consulta"."""
-    plain = unicodedata.normalize("NFD", word)
-    return "".join(letter for letter in plain if not unicodedata.combining(letter))[:5]
