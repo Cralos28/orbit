@@ -92,7 +92,7 @@ def test_message_is_answered_and_saved(site):
     )
     state = json.loads(site.request("GET", "/api/state")[1])
     assert [m["content"] for m in state["messages"]] == ["olá", "Guardei."]
-    assert state["memories"] == [{"id": 1, "content": "Gosta de chá"}]
+    assert [m["content"] for m in state["memories"]] == ["Gosta de chá"]
 
 
 @pytest.mark.parametrize(

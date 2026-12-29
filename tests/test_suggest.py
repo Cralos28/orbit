@@ -42,6 +42,12 @@ def test_only_lasting_facts_about_the_user_or_the_family(answer):
     assert find(Model(**answer)) is None
 
 
+def test_a_passing_fact_with_an_end_can_be_remembered_but_not_a_task():
+    assert find(Model(fact="Está de férias até 3 de maio de 2030", lasts="days"))
+    assert find(Model(fact="Tem de entregar o IRS até 3 de maio de 2030", lasts="days")) is None
+    assert find(Model(fact="Está fora até 3 de maio de 2030", lasts="days", about="other")) is None
+
+
 @pytest.mark.parametrize("known", ["Tem dois gatos", "tem gatos, os dois pretos", "Tem um cão e dois gatos"])
 def test_does_not_repeat_what_is_known(known):
     assert find(Model(), known=["É canhoto", known]) is None

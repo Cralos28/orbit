@@ -27,8 +27,14 @@ only under the mouse. The faint mesh is decoration.
 
 Answers appear as they are written, and can be stopped. Actions already done are kept.
 
-Old conversations are searched by the words of each message, and up to 3 excerpts go to the model.
-All memories are always sent: a word search would not link "satay" to a peanut allergy.
+Old conversations are searched by the meaning of each message, and up to 3 excerpts go to the model. A small
+model, `embeddinggemma`, turns each text into 768 numbers, and the closest texts are found with a multiplication,
+in Python. It runs on the processor (about 30 ms), because the graphics card is full. Without it, the search is by
+words. All memories are always sent.
+
+A memory keeps the day it was told and, if it has one, its last day: "estou de férias até dia 10" is saved with the
+full date, worked out by the code, and is no longer used after it. Deleting a memory also hides the conversations
+about it, for ever, and the confirmation lists them. Replacing one hides nothing.
 
 Orbit saves a memory at once only when the message asks for it ("lembra-te", "toma nota"): the code leaves that option
 out of the others, because the model saved 23 of 38 facts by itself. After an answer on the web page, a second and
@@ -76,6 +82,7 @@ by name, because it mixed up their numbers.
 - Tests: `python -m pytest`
 - Evaluate models with the real Ollama: `python -m evals.run qwen3.5:9b qwen3.5:4b` (minutes per model).
   Only one group: `python -m evals.run --group hard`
+- Evaluate the search of old conversations, after changing it: `python -m evals.recall` (7 seconds)
 - Evaluate the suggestions of memories, after changing their prompt: `python -m evals.suggest` (5 minutes)
 
 ## Structure
@@ -108,13 +115,15 @@ by name, because it mixed up their numbers.
 - `orbit/weather.py`: forecasts. Only the place, its coordinates and the day are sent outside
 - `orbit/config.py`: settings read from `.env`
 - `orbit/context.py`: chooses the messages the model sees: the recent ones that fit in
-  `CONTEXT_TOKENS`, and excerpts of older ones. The search does not go past the last forgotten memory
-- `orbit/dates.py`: turns "amanhã", "sexta-feira" or "15 de abril" into dates. The model never does date maths
+  `CONTEXT_TOKENS`, and excerpts of older ones. Also finds the conversations about a memory
+- `orbit/meaning.py`: search by meaning. Each conversation is prepared once, before the next message is answered
+- `orbit/dates.py`: turns "amanhã", "sexta-feira" or "15 de abril" into dates, and the end of a
+  fact into a full date. The model never does date maths
 - `orbit/db.py`: SQLite, in `data/orbit.db`
 - `orbit/prompt.py`: system prompt. The code, not the model, tells the user what was deleted. Deleting a
-  memory removes its text from the log and stops sending earlier messages to the model
+  memory removes its text from the log
 - `tests/`: tests, using a fake model
-- `evals/`: 52 sentences with the right outcome, run on the real model at a fixed date with made-up weather
+- `evals/`: 62 sentences with the right outcome, run on the real model at a fixed date with made-up weather
   and web pages. Run it before and after changing the prompt, the tools or the model. Never copy its sentences into the prompt
 - `evals/models.md`: the comparison of models, and what Gemma would need
 
@@ -149,7 +158,7 @@ v1.0.0 is released: chat, tasks, reminders, memories, confirmations, web page an
 3. **More tools**. Those that send data outside stay off until enabled in `.env`:
    1. ~~Calculator and weather~~ (done). `qwen3.5:4b`: 53/55 (median 5.8 s)
    2. ~~Web search, with SearXNG~~ (done). `qwen3.5:4b`: 57/59 (median 6.7 s)
-4. ~~**New page**: an assistant with a network of what it knows, instead of a chat.~~ (done)
+4. ~~**New page**: an assistant with a network of what it knows, instead of a chat.~~ (done, and replaced in step 13)
 5. ~~**Several requests in one message**~~ (done). `qwen3.5:4b`: 16/18 on the hard sentences, 12/18 before.
    The other 59 stay at 57 (median 6.2 s). Asking the model for a list of steps first was tried and dropped: it
    was much slower and completed the wrong tasks.
@@ -165,9 +174,17 @@ v1.0.0 is released: chat, tasks, reminders, memories, confirmations, web page an
       36 of 38 lasting facts, and suggested nothing in the 49 other sentences (2.1 s each, after the answer).
 8. ~~**Update old memories**~~ (done): when a new memory contradicts a saved one, Orbit asks if it should replace it.
    `qwen3.5:4b` found 29 of 30 contradictions, and was wrong in 1 of 34 pairs that can both be true (1.6 s each).
-9. ~~**Remove the tasks**~~ (done), with their alerts. `qwen3.5:4b`: 49 of the 52 sentences left or new (median 5.4 s).
-10. **Memories with an end**: "estou de férias até dia 10" disappears by itself.
-11. **Search by meaning**, so that "oficina" finds "mecânico". It needs one more model, so measure first.
+9. ~~**Remove the tasks**~~ (done), with their alerts. `qwen3.5:4b`: 52 of the 54 sentences left or new (median 4.7 s).
+10. ~~**Memories with an end**: "estou de férias até dia 10" disappears by itself.~~ (done)
+11. ~~**Search by meaning**, so that "oficina" finds "mecânico".~~ (done). With 72 made-up conversations and 28
+    questions that use other words, the search by words found 4 and the search by meaning 27. Both found
+    all 25 questions with the same words or names. Using both together only added useless excerpts. The
+    limits were chosen with these same sentences, so real use may be a little worse. Finding is not answering:
+    of 10 such questions, `qwen3.5:4b` answered 5 well, and 1 before. Repeating the excerpts next to the
+    question did not help it.
+12. ~~**Forget only what was asked**~~ (done): deleting a memory hid all the earlier conversations.
+    With steps 10 to 12, `qwen3.5:4b`: 59 of 62 sentences (median 4.7 s). Connecting to `localhost` on Windows took
+    2 seconds after a pause, so `orbit/config.py` uses `127.0.0.1`.
 
 Not to copy from OpenJarvis, compared on 2026-12-28: its web server confirms actions by itself, and its email agent lets
 the model decide which actions need no approval.

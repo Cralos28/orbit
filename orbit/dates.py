@@ -30,6 +30,17 @@ MONTHS = [
 NEAR_DAYS = ["hoje", "amanhã", "depois de amanhã"]
 # "dia 15", "15 de abril" or "15 de abril de 2028".
 DAY_PATTERN = rf"^(dia [0-9]{{1,2}}|[0-9]{{1,2}} de ({'|'.join(MONTHS)})( de [0-9]{{4}})?)$"
+_WEEKDAY = r"(?:segunda|terça|quarta|quinta|sexta)(?:-feira)?|sábado|domingo"
+# "até dia 10", "até ao próximo domingo", "até sexta-feira, 12 de março" or "até ao fim do mês".
+# "De segunda até sexta" is a habit, not an end.
+_END = re.compile(
+    rf"(?<!segunda )(?<!terça )(?<!quarta )(?<!quinta )(?<!sexta )(?<!sábado )(?<!domingo )(?<!-feira )"
+    rf"\baté (?:ao? |à )?(?:próxim[ao] )?(?:(?:(?:{_WEEKDAY}),? )?(?:dia )?"
+    rf"(?:(?P<date>[0-9]{{1,2}} de (?:{'|'.join(MONTHS)})(?: de [0-9]{{4}})?)"
+    rf"|(?<=dia )(?P<day>[0-9]{{1,2}})|(?P<near>amanhã)|(?P<month>fim do mês)|(?P<year>fim do ano))"
+    rf"|(?P<weekday>{_WEEKDAY}))\b",
+    re.IGNORECASE,
+)
 
 
 def describe_day(day):
@@ -55,6 +66,30 @@ def find_day(text, today):
     if year:
         return date(int(year[0]), MONTHS.index(month) + 1, int(day))
     return _next(int(day), today, lambda n: (n, MONTHS.index(month)))
+
+
+def settle_end(text, today):
+    """Write the end of a fact as a full date: "até dia 10" would mean something else next month.
+
+    Return the text and its last day, which is None when the text has no end.
+    """
+    found = _END.search(text)
+    if not found:
+        return text, None
+    kind, value = found.lastgroup, found[found.lastgroup].lower()
+    try:
+        if kind == "month":
+            end = date(today.year + today.month // 12, today.month % 12 + 1, 1) - timedelta(days=1)
+        elif kind == "year":
+            end = date(today.year, 12, 31)
+        elif kind == "weekday":
+            end = find_day(next(day for day in WEEKDAYS if day.startswith(value)), today)
+        else:
+            end = find_day(f"dia {value}" if kind == "day" else value, today)
+    except ValueError:
+        return text, None  # "31 de fevereiro".
+    written = f"até {end.day} de {MONTHS[end.month - 1]} de {end.year}"
+    return text[: found.start()] + written + text[found.end() :], end
 
 
 def _next(day, today, month_after):

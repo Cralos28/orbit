@@ -133,19 +133,20 @@ def test_deletion_is_stated_even_with_other_actions_or_when_giving_up(conn):
     assert ask(client, conn, "apaga", yes) == f"Apagado: Gosta de café.\n{agent.GAVE_UP}"
 
 
-def test_forgetting_a_memory_hides_the_earlier_conversation(conn):
+def test_forgetting_a_memory_hides_only_what_was_said_about_it(conn):
     db.save_memory(conn, "É alérgico a amendoim")
     db.save_exchange(conn, "Sou alérgico a amendoim", "Guardado.")
+    db.save_exchange(conn, "Vi um farol", "Que bom!")
     delete = step("delete_memories", memory_ids=[1])
 
     ask(FakeClient(delete, "Nada."), conn, "esquece isso", no)
-    assert len(db.recent_messages(conn, 10)) == 4
+    assert len(db.recent_messages(conn, 10)) == 6
 
-    ask(FakeClient(delete, step("reply")), conn, "esquece isso", yes)
-    assert db.recent_messages(conn, 10) == []
-
-    db.save_exchange(conn, "Olá", "Olá!")
-    assert [m["content"] for m in db.recent_messages(conn, 10)] == ["Olá", "Olá!"]
+    # The message that asks to forget names the fact too, so it is hidden as well.
+    ask(FakeClient(delete, step("reply")), conn, "esquece que sou alérgico a amendoim", yes)
+    assert [m["content"] for m in db.recent_messages(conn, 10)] == [
+        "Vi um farol", "Que bom!", "esquece isso", agent.NOTHING_DELETED,
+    ]
 
 
 def test_cards_describe_only_what_was_done(conn):

@@ -13,7 +13,17 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE TABLE IF NOT EXISTS memories (
     id INTEGER PRIMARY KEY,
-    content TEXT NOT NULL UNIQUE
+    content TEXT NOT NULL UNIQUE,
+    created TEXT,
+    until TEXT
+);
+CREATE TABLE IF NOT EXISTS hidden_messages (
+    message_id INTEGER PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS vectors (
+    message_id INTEGER PRIMARY KEY,
+    model TEXT NOT NULL,
+    vector BLOB NOT NULL
 );
 CREATE TABLE IF NOT EXISTS history_cutoffs (
     message_id INTEGER NOT NULL
@@ -59,6 +69,13 @@ INSERT INTO messages_search (messages_search) VALUES ('rebuild');
 COMMIT;
 """
 
+# What the model may still see of the conversations. Older versions of Orbit hid everything before a
+# cutoff; now only the conversations about a forgotten memory are hidden.
+VISIBLE = (
+    "messages.id > (SELECT COALESCE(MAX(message_id), 0) FROM history_cutoffs) "
+    "AND messages.id NOT IN (SELECT message_id FROM hidden_messages)"
+)
+MEMORY_FIELDS = ("id", "content", "created", "until")
 NEWS_FIELDS = ("id", "area", "site", "title", "summary", "url", "published", "interesting", "reason")
 
 
@@ -68,43 +85,54 @@ def connect(path):
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
     conn.executescript(SCHEMA)
-    _add_missing_column(conn)
+    _add_missing_columns(conn)
     if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'messages_search'").fetchone():
         conn.executescript(SEARCH_SCHEMA)
     return conn
 
 
-def _add_missing_column(conn):
-    """Update databases created before this column existed."""
-    if "reason" not in {row[1] for row in conn.execute("PRAGMA table_info(news)")}:
+def _add_missing_columns(conn):
+    """Update databases created before these columns existed."""
+    if "reason" not in _columns(conn, "news"):
         conn.execute("ALTER TABLE news ADD COLUMN reason TEXT")
+    if "until" not in _columns(conn, "memories"):
+        with conn:
+            conn.execute("ALTER TABLE memories ADD COLUMN created TEXT")
+            conn.execute("ALTER TABLE memories ADD COLUMN until TEXT")
+            # The log knows when most of them were saved.
+            conn.execute(
+                "UPDATE memories SET created = (SELECT MAX(date(created_at, 'localtime')) "
+                "FROM actions WHERE tool = 'save_memory' "
+                "AND result = 'Memory saved: ' || memories.content)"
+            )
+
+
+def _columns(conn, table):
+    return {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
 
 
 def save_exchange(conn, question, answer):
-    """Save a question and its answer together, or neither if something fails."""
+    """Save a question and its answer together, or neither if something fails. Return its id."""
+    insert = "INSERT INTO messages (role, content) VALUES (?, ?)"
     with conn:
-        conn.executemany(
-            "INSERT INTO messages (role, content) VALUES (?, ?)",
-            [("user", question), ("assistant", answer)],
-        )
+        exchange = conn.execute(insert, ("user", question)).lastrowid
+        conn.execute(insert, ("assistant", answer))
+    return exchange
 
 
 def recent_messages(conn, limit):
-    """Return the last `limit` messages after the last cutoff, oldest first."""
+    """Return the last `limit` visible messages, oldest first."""
     rows = conn.execute(
-        "SELECT role, content FROM messages WHERE id > "
-        "(SELECT COALESCE(MAX(message_id), 0) FROM history_cutoffs) "
-        "ORDER BY id DESC LIMIT ?",
+        f"SELECT role, content FROM messages WHERE {VISIBLE} ORDER BY id DESC LIMIT ?",
         (limit,),
     ).fetchall()
     return [{"role": role, "content": content} for role, content in reversed(rows)]
 
 
-def search_exchanges(conn, words, limit, skip):
-    """Return the (id, day, question, answer) that best match any of the words, oldest first.
+def search_words(conn, words, limit, skip):
+    """Return the ids of the exchanges that best match any of the words, best first.
 
-    The `skip` newest messages are left out, because the model already sees them. So is all that
-    came before the last cutoff: it may name something the user asked to forget.
+    The `skip` newest messages are left out, because the model already sees them.
     """
     if not words:
         return []
@@ -113,44 +141,96 @@ def search_exchanges(conn, words, limit, skip):
     rows = conn.execute(
         "SELECT messages.id, role FROM messages_search "
         "JOIN messages ON messages.id = messages_search.rowid "
-        "WHERE messages_search MATCH ? "
-        "AND messages.id > (SELECT COALESCE(MAX(message_id), 0) FROM history_cutoffs) "
-        "AND messages.id NOT IN (SELECT id FROM messages ORDER BY id DESC LIMIT ?) "
+        f"WHERE messages_search MATCH ? AND {VISIBLE} "
+        f"AND messages.id NOT IN (SELECT id FROM messages WHERE {VISIBLE} ORDER BY id DESC LIMIT ?) "
         "ORDER BY messages_search.rank LIMIT ?",
         (query, skip, limit * 2),
     )
     # A question and its answer are saved together, so their ids are consecutive.
-    questions = list(dict.fromkeys(i if role == "user" else i - 1 for i, role in rows))[:limit]
-    return [
-        conn.execute(
-            "SELECT q.id, date(q.created_at, 'localtime'), q.content, a.content "
-            "FROM messages q JOIN messages a ON a.id = q.id + 1 WHERE q.id = ?",
-            (question,),
-        ).fetchone()
-        for question in sorted(questions)
-    ]
+    return list(dict.fromkeys(i if role == "user" else i - 1 for i, role in rows))[:limit]
+
+
+def exchanges(conn, ids=None):
+    """Return the visible (id, day, question, answer), oldest first: all of them, or only these."""
+    chosen = "" if ids is None else f"AND messages.id IN ({', '.join('?' * len(ids))}) "
+    return conn.execute(
+        "SELECT messages.id, date(messages.created_at, 'localtime'), messages.content, a.content "
+        "FROM messages JOIN messages a ON a.id = messages.id + 1 "
+        f"WHERE messages.role = 'user' AND {VISIBLE} {chosen}ORDER BY messages.id",
+        ids or [],
+    ).fetchall()
+
+
+def hide_exchanges(conn, ids):
+    """Stop using these exchanges, for ever. Their text stays in the database."""
+    with conn:
+        _hide_exchanges(conn, ids)
+
+
+def _hide_exchanges(conn, ids):
+    messages = [(message,) for i in ids for message in (i, i + 1)]
+    conn.executemany("INSERT OR IGNORE INTO hidden_messages VALUES (?)", messages)
+    conn.executemany("DELETE FROM vectors WHERE message_id = ?", [(i,) for i in ids])
+
+
+def exchanges_without_vector(conn, model, limit):
+    """Return the (id, question, answer) not yet prepared for the search by meaning, newest first."""
+    return conn.execute(
+        "SELECT messages.id, messages.content, a.content "
+        "FROM messages JOIN messages a ON a.id = messages.id + 1 "
+        f"WHERE messages.role = 'user' AND {VISIBLE} "
+        "AND messages.id NOT IN (SELECT message_id FROM vectors WHERE model = ?) "
+        "ORDER BY messages.id DESC LIMIT ?",
+        (model, limit),
+    ).fetchall()
+
+
+def save_vectors(conn, model, vectors):
+    """Save the (exchange id, vector) pairs made by a model."""
+    with conn:
+        conn.executemany(
+            "INSERT OR REPLACE INTO vectors VALUES (?, ?, ?)", [(i, model, v) for i, v in vectors]
+        )
+
+
+def vectors(conn, model, skip):
+    """Return the (exchange id, vector) of the visible exchanges, without the `skip` newest messages."""
+    return conn.execute(
+        "SELECT messages.id, vector FROM vectors JOIN messages ON messages.id = message_id "
+        f"WHERE model = ? AND {VISIBLE} "
+        f"AND messages.id NOT IN (SELECT id FROM messages WHERE {VISIBLE} ORDER BY id DESC LIMIT ?)",
+        (model, skip),
+    )
 
 
 def recent_exchanges(conn, limit):
-    """Return the (id, day, question) of the last exchanges after the last cutoff, oldest first."""
+    """Return the (id, day, question) of the last visible exchanges, oldest first."""
     rows = conn.execute(
         "SELECT id, date(created_at, 'localtime'), content FROM messages WHERE role = 'user' "
-        "AND id > (SELECT COALESCE(MAX(message_id), 0) FROM history_cutoffs) "
+        f"AND {VISIBLE} "
         "ORDER BY id DESC LIMIT ?",
         (limit,),
     ).fetchall()
     return rows[::-1]
 
 
-def save_memory(conn, content):
-    """Save a memory. Saving the same text twice keeps only one."""
+def save_memory(conn, content, until=None):
+    """Save a memory and its last day, if it has one. Saving the same text twice keeps only one."""
     with conn:
-        conn.execute("INSERT OR IGNORE INTO memories (content) VALUES (?)", (content,))
+        conn.execute(
+            "INSERT INTO memories (content, created, until) VALUES (?, date('now', 'localtime'), ?) "
+            "ON CONFLICT (content) DO UPDATE SET created = excluded.created, until = excluded.until",
+            (content, until),
+        )
 
 
 def list_memories(conn):
-    rows = conn.execute("SELECT id, content FROM memories ORDER BY id")
-    return [{"id": i, "content": content} for i, content in rows]
+    """Return the memories that are still true."""
+    rows = conn.execute(
+        f"SELECT {', '.join(MEMORY_FIELDS)} FROM memories "
+        "WHERE until IS NULL OR until >= date('now', 'localtime') ORDER BY id"
+    )
+    return [dict(zip(MEMORY_FIELDS, row)) for row in rows]
 
 
 def refuse_memory(conn, content):
@@ -163,20 +243,8 @@ def refused_memories(conn):
     return [content for content, in conn.execute("SELECT content FROM refused_memories")]
 
 
-def cut_history(conn):
-    """Stop sending the messages saved so far to the model. They stay in the database."""
-    with conn:
-        _cut_history(conn)
-
-
-def _cut_history(conn):
-    conn.execute(
-        "INSERT INTO history_cutoffs SELECT COALESCE(MAX(id), 0) FROM messages"
-    )
-
-
-def delete_memories(conn, ids):
-    """Delete the given memories, remove their text from the log and cut the history."""
+def delete_memories(conn, ids, exchanges=()):
+    """Delete the given memories, remove their text from the log and hide the given exchanges."""
     with conn:
         for memory in list_memories(conn):
             if memory["id"] not in ids:
@@ -189,7 +257,7 @@ def delete_memories(conn, ids):
                 "result = replace(result, ?, '[apagado]')",
                 (escaped, memory["content"]),
             )
-        _cut_history(conn)
+        _hide_exchanges(conn, exchanges)
 
 
 def save_news(conn, area, article, summary, day):

@@ -21,7 +21,7 @@ Ctrl+C stops the web page only. The services keep running, and come back when Do
 ## Web search
 
 1. Install Docker (Docker Desktop on Windows) and open it.
-2. In `.env`, set `SEARXNG_URL=http://localhost:8888` and `SEARXNG_SECRET` to any long random text.
+2. In `.env`, set `SEARXNG_URL=http://127.0.0.1:8888` and `SEARXNG_SECRET` to any long random text.
    This writes one: `python -c "import secrets; print(secrets.token_hex(32))"`
 3. Run `python infra/start.py`.
 

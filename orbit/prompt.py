@@ -16,6 +16,12 @@ ASKED_FOR_REMINDER = re.compile(
 NO_REMINDERS = """Orbit has no tasks, reminders or alerts. If the user asks for one, say that you cannot do it.
 """
 
+# "Tenho de comprar arroz amanhã". Without this, the small model made up an allergy, or answered that
+# it knew nothing about rice.
+ONLY_A_REMARK = """If the message only tells you something, without asking for anything, react to it in one short and
+friendly sentence. Do not say what you know or do not know.
+"""
+
 
 def build_system_prompt(now, memories):
     """Build the prompt, listing the next days so the model does no date maths."""
@@ -49,7 +55,7 @@ Never use the YYYY-MM-DD form in replies.
 
 What you know about the user:
 {memories}
-Take this into account, for example allergies when talking about food.
+Take this into account when it matters. Never add facts that are not on this list.
 
 Tools:
 {tools.describe()}
@@ -91,7 +97,14 @@ def build_reply_prompt(question, results, memories, now):
         for n, name in enumerate(["hoje: ", "amanhã: ", "depois de amanhã: ", *[""] * 5])
     )
     facts = "\n".join(f"- {memory}" for memory in memories)
-    known = f"About the user, only if it matters for the answer:\n{facts}\n" if facts else ""
+    # A replaced memory is gone, but the conversation where the user told it is not.
+    known = (
+        "About the user, only if it matters for the answer. The conversation above may be out of date: "
+        f"when it\ndisagrees with these facts, the facts are right:\n{facts}\n"
+        if facts
+        else ""
+    )
+    remark = "" if results or "?" in question else ONLY_A_REMARK
     reminder = NO_REMINDERS if ASKED_FOR_REMINDER.search(question) else ""
     return f"""Now write the answer to the user's last message: plain text, no JSON.
 Tool results in this turn:
@@ -104,5 +117,5 @@ You are not the user. Say the facts about them with "és", "tens" or "vives", ne
 "tenho" or "vivo". Use only the facts listed here or in the conversation.
 Never say you created, saved or deleted anything that is not listed above.
 {reminder}If something they asked for was not done, say so. Do not say you noted the request.
-
+{remark}
 The message to answer: {question}"""

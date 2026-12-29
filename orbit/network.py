@@ -3,7 +3,7 @@
 from collections import Counter
 
 from orbit import db
-from orbit.context import stem, subject_words
+from orbit.context import stems
 
 MAX_POINTS = 120
 MAX_LINKS = 4  # For each point, on top of those between consecutive conversations.
@@ -38,12 +38,12 @@ def _point(kind, item_id, text):
 
 
 def _shared_words(points):
-    stems = [{stem(word) for word in subject_words(point["label"])} for point in points]
-    uses = Counter(stem for found in stems for stem in found)
+    subjects = [stems(point["label"]) for point in points]
+    uses = Counter(stem for found in subjects for stem in found)
     pairs = []
-    for a, first in enumerate(stems):
-        for b in range(a + 1, len(stems)):
-            shared = first & stems[b]
+    for a, first in enumerate(subjects):
+        for b in range(a + 1, len(subjects)):
+            shared = first & subjects[b]
             if shared:
                 pairs.append((min(uses[stem] for stem in shared), a, b))
     links, count = set(), Counter()

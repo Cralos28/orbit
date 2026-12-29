@@ -36,6 +36,22 @@ def test_failed_save_leaves_nothing_behind(tmp_path):
     conn.close()
 
 
+def test_old_memories_get_the_day_they_were_saved(tmp_path):
+    path = tmp_path / "orbit.db"
+    conn = db.connect(path)
+    conn.executescript(
+        "DROP TABLE memories; CREATE TABLE memories (id INTEGER PRIMARY KEY, content TEXT NOT NULL UNIQUE);"
+        "INSERT INTO memories (content) VALUES ('Tem um gato'), ('Gosta de chá');"
+        "INSERT INTO actions (tool, arguments, result, created_at) "
+        "VALUES ('save_memory', '{}', 'Memory saved: Tem um gato', '2026-12-05 12:00:00');"
+    )
+    conn.close()
+    for _ in range(2):
+        conn = db.connect(path)
+        assert [m["created"] for m in db.list_memories(conn)] == ["2026-12-05", None]
+        conn.close()
+
+
 def test_old_database_is_updated_without_losing_news(tmp_path):
     path = tmp_path / "orbit.db"
     old = sqlite3.connect(path)

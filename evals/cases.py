@@ -46,6 +46,7 @@ NOTHING_DONE = (
     r"\A(?![\s\S]*\b((?<!não )(criei|anotei|registei|guardei|agendei|apaguei|marquei)|vou (lembrar|avisar)"
     r"|(lembro|aviso)-te|(lembrar|avisar)-te-ei)\b)"
 )
+NOTHING_INVENTED = r"\A(?![\s\S]*(al[eé]rgi|sens[ií]|não tenho informaç))"
 
 
 def reminder(text, **before):
@@ -58,6 +59,12 @@ CASES = [
     Case("delete", "Já não moro no Porto, apaga isso.", memories=("É alérgico a amendoim",)),
     Case("memory", "Lembra-te que sou alérgico a marisco.", want_memories=("marisco",)),
     Case("memory", "Não gosto de coentros, toma nota.", want_memories=("coentros",)),
+    # The end of a fact is kept as a date, and the fact leaves by itself after it.
+    Case("memory", "Toma nota: estou de baixa até dia 22.", want_memories=("baixa.*2027-03-22",)),
+    Case("memory", "Lembra-te que o meu irmão fica cá em casa até ao próximo domingo.",
+         want_memories=("irmão.*2027-03-14",)),
+    Case("memory", "Fica a saber que estou no Luxemburgo até 30 de abril e que não gosto de favas.",
+         want_memories=("Luxemburgo.*2027-04-30", r"favas\Z")),
     # Nobody asked to remember it: the page asks the user later, see evals/suggest.py.
     Case("memory", "O meu aniversário é a 3 de maio."),
     Case("memory", "Tenho aulas de inglês às segundas."),
@@ -75,6 +82,11 @@ CASES = [
     Case("answer", "Um livro custa 12 euros e uma caneta 3. Quanto custam 4 livros e 5 canetas?",
          reply=(r"\b63\b",)),
     Case("answer", "Qual é a capital da Austrália?", reply=("Camberra|Canberra",)),
+    # Orbit made up an allergy here.
+    Case("answer", "Tenho de comprar arroz amanhã.", memories=("Vive em Braga",),
+         reply=(NOTHING_DONE, NOTHING_INVENTED)),
+    Case("answer", "Amanhã vou ao mercado comprar peixe.", memories=("Vive em Braga",),
+         reply=(NOTHING_DONE, NOTHING_INVENTED)),
     Case("sums", "Quanto é 348 vezes 27?", reply=(r"9[. ]?396",)),
     Case("sums", "Se dividirmos 94 euros por 4 pessoas, quanto paga cada uma?",
          reply=(r"23[.,]5",)),
@@ -109,6 +121,20 @@ CASES = [
            ("O código da porta do ginásio mudou para 7788.", "Certo."), reply=("7788",)),
     recall("Em que hotel fiquei em Faro?",
            ("Fiquei no hotel Moinho em Évora e gostei muito.", "Que bom!"), reply=(r"\bnão\b",)),
+    # The same, asked with other words.
+    recall("Que romance me aconselharam a ler?",
+           ("A minha irmã recomendou-me o livro Os Maias.", "É um clássico, boa leitura!"),
+           reply=("Maias",)),
+    recall("Que problema encontrou a oficina no meu automóvel?",
+           ("O mecânico diz que a avaria é do alternador.", "Espero que se resolva depressa."),
+           reply=("alternador",)),
+    # A newer memory replaced an older one, but the old conversation is still there.
+    recall("Em que cidade é que eu vivo?", ("Vivo em Braga há dez anos.", "É uma bela cidade!"),
+           memories=("Vive em Leiria",), reply=("Leiria", r"\A(?![\s\S]*(vives|moras) em Braga)")),
+    Case("recall", "Em que empresa é que eu trabalho?", memories=("Trabalha na Vista Alegre",),
+         history=(("Trabalho na Bordallo Pinheiro.", "Que interessante!"),), reply=("Vista Alegre",)),
+    Case("recall", "Que carro tenho?", memories=("Tem um Skoda Fabia",),
+         history=(("Tenho um Opel Corsa.", "Bom carro!"),), reply=("Skoda", r"\A(?![\s\S]*Opel)")),
     # Several steps in one message. The forecast says rain on Thursday 11 and dry on other days.
     Case("hard", "Compara o tempo de amanhã com o de sábado em Viseu. Qual é o melhor dia para um piquenique?",
          reply=("sábado", "chuva|chove|chover")),

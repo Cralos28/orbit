@@ -33,7 +33,7 @@ def offer_to_replace(client, conn, before, interface):
             continue
         old = suggest.outdated(client, new["content"], before, lambda: False)
         if old and interface.confirm(f"Troco '{old['content']}' por '{new['content']}'?"):
-            tools.run(conn, "delete_memories", {"memory_ids": [old["id"]]}, lambda question: True)
+            tools.drop_replaced_memory(conn, old)
             print("Troquei.\n")
 
 

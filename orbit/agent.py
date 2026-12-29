@@ -93,10 +93,10 @@ def ask(client, conn, text, interface):
     except Stopped:
         turn.say(STOPPED_WRITING if turn.replying else STOPPED)
     answer = "".join(turn.said).strip()
-    db.save_exchange(conn, text, answer)
+    exchange = db.save_exchange(conn, text, answer)
     if turn.forgot:
         # This exchange names the forgotten fact too, so the model must not see it again.
-        db.cut_history(conn)
+        db.hide_exchanges(conn, [exchange])
     return answer
 
 

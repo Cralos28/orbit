@@ -48,9 +48,17 @@ def test_recent_messages_are_not_repeated(conn):
 
 def test_forgotten_conversations_are_not_found(conn):
     save(conn, "Sou alérgico a amendoim.")
-    db.cut_history(conn)
+    db.hide_exchanges(conn, [1])
     save(conn, "Olá", "Está sol.")
     assert excerpts(conn, "amendoim") == ""
+
+
+def test_what_older_versions_hid_stays_hidden(conn):
+    save(conn, "Sou alérgico a amendoim.")
+    conn.execute("INSERT INTO history_cutoffs VALUES (2)")
+    save(conn, "Olá", "Está sol.")
+    assert excerpts(conn, "amendoim") == ""
+    assert len(db.recent_messages(conn, 10)) == 4
 
 
 @pytest.mark.parametrize("text", ['"', "sopa* OR", "NEAR(sopa", "content:sopa", "'; DROP TABLE"])
@@ -79,5 +87,5 @@ def test_old_databases_get_the_index(tmp_path):
     old.close()
     for _ in range(2):
         conn = db.connect(path)
-        assert len(db.search_exchanges(conn, ["farol"], 3, skip=0)) == 1
+        assert len(db.search_words(conn, ["farol"], 3, skip=0)) == 1
         conn.close()

@@ -2,7 +2,7 @@ from datetime import datetime
 
 import pytest
 
-from orbit.prompt import NO_REMINDERS, build_reply_prompt, build_system_prompt
+from orbit.prompt import NO_REMINDERS, ONLY_A_REMARK, build_reply_prompt, build_system_prompt
 
 
 def test_prompt_has_today_and_next_friday_across_new_year():
@@ -26,7 +26,7 @@ def test_reply_prompt_has_the_days_and_what_was_done():
     assert "- amanhã: segunda-feira, 28 de dezembro de 2026\n" in prompt
     assert "- domingo, 3 de janeiro de 2027\n" in prompt
     assert "- 2+2 = 4" in prompt
-    assert "About the user, only if it matters for the answer:\n- Gosta de chá\n" in prompt
+    assert "the facts are right:\n- Gosta de chá\n" in prompt
     assert prompt.endswith("Quanto é?")
 
 
@@ -44,3 +44,13 @@ def test_reply_prompt_does_not_mention_missing_memories():
 def test_only_a_request_for_a_reminder_mentions_them(question, told):
     prompt = build_reply_prompt(question, [], [], datetime(2026, 12, 27, 18, 5))
     assert (NO_REMINDERS in prompt) is told
+
+
+@pytest.mark.parametrize("question, results, told", [
+    ("Hoje está frio", [], True),
+    ("Que dia é hoje?", [], False),
+    ("Soma 2 e 2", ["2+2 = 4"], False),
+])
+def test_a_message_that_asks_nothing_gets_a_short_reaction(question, results, told):
+    prompt = build_reply_prompt(question, results, [], datetime(2026, 12, 27, 18, 5))
+    assert (ONLY_A_REMARK in prompt) is told

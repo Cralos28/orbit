@@ -1,6 +1,10 @@
+from datetime import date, timedelta
+
 import pytest
 
 from orbit import config, db, tools, weather
+from orbit.dates import describe_day
+
 
 def unexpected_confirm(question):
     raise AssertionError("no confirmation expected")
@@ -29,7 +33,57 @@ def test_bad_calls_return_an_error_and_change_nothing(conn, name, arguments):
 def test_memories_are_saved_once(conn):
     for _ in range(2):
         run(conn, "save_memory", {"content": "É alérgico a amendoim"})
-    assert db.list_memories(conn) == [{"id": 1, "content": "É alérgico a amendoim"}]
+    [memory] = db.list_memories(conn)
+    assert (memory["id"], memory["content"]) == (1, "É alérgico a amendoim")
+    assert (memory["created"], memory["until"]) == (date.today().isoformat(), None)
+    assert f"(id 1), told on {describe_day(date.today())}" in tools.list_memories(conn)
+
+
+def test_a_memory_with_an_end_leaves_by_itself(conn):
+    today = date.today()
+    tomorrow = describe_day(today + timedelta(days=1)).partition(", ")[2]
+    cards = tools.run(conn, "save_memory", {"content": "Está de férias até amanhã"}, unexpected_confirm)
+    assert cards == f"Memory saved: Está de férias até {tomorrow}"
+    [memory] = db.list_memories(conn)
+    assert memory["until"] == (today + timedelta(days=1)).isoformat()
+
+    # The last day still counts.
+    conn.execute("UPDATE memories SET until = ?", [today.isoformat()])
+    assert len(db.list_memories(conn)) == 1
+    conn.execute("UPDATE memories SET until = ?", [(today - timedelta(days=1)).isoformat()])
+    assert db.list_memories(conn) == []
+    assert tools.list_memories(conn) == "There are no memories."
+
+    db.save_memory(conn, memory["content"], memory["until"])  # Told again.
+    assert len(db.list_memories(conn)) == 1
+
+
+def test_deleting_shows_and_hides_the_conversations_about_it(conn):
+    db.save_memory(conn, "Gosta de chá verde")
+    db.save_exchange(conn, "Olá", "Olá!")
+    for n in range(8):
+        db.save_exchange(conn, f"Pedido {n} " + "x" * 90, "Bebe um chá verde.")
+    questions = []
+
+    def confirm(question):
+        questions.append(question)
+        return True
+
+    tools.run(conn, "delete_memories", {"memory_ids": [1]}, confirm)
+    [question] = questions
+    assert "Deixo também de usar estas conversas, que falam disso:" in question
+    assert "Pedido 1" not in question and "Pedido 7" in question and "e mais 2" in question
+    assert max(map(len, question.splitlines())) < 90
+    assert [row[2] for row in db.exchanges(conn)] == ["Olá"]
+
+
+def test_replacing_a_memory_keeps_the_old_conversations(conn):
+    run(conn, "save_memory", {"content": "Vive em Braga"})
+    db.save_exchange(conn, "Vivo em Braga", "Certo.")
+    tools.drop_replaced_memory(conn, db.list_memories(conn)[0])
+    assert db.list_memories(conn) == []
+    assert len(db.exchanges(conn)) == 1
+    assert "Braga" not in str(conn.execute("SELECT arguments, result FROM actions").fetchall())
 
 
 def test_delete_asks_with_the_real_texts_and_deletes_only_those(conn):
@@ -65,7 +119,7 @@ def test_invalid_delete_never_asks(conn, ids):
 
 def test_deleted_memory_leaves_no_trace_in_the_log(conn):
     content = 'Diz "olá" à Rita'
-    run(conn, "save_memory", {"content": content})
+    run(conn, "save_memory", {"content": f" {content} "})
     run(conn, "save_memory", {"content": "Gosta de chá"})
     run(conn, "list_memories", {})
     result = tools.run(conn, "delete_memories", {"memory_ids": [1]}, lambda q: True)

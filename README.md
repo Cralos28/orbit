@@ -12,19 +12,25 @@ computer. Only the weather, web search and news, all off by default, go outside.
 - Remembers facts you ask it to remember, and forgets them when you ask. On the web page, it also asks
   if it should remember something lasting you mention. It never saves it without your yes.
   When a new fact contradicts an old one, it asks if it should replace it.
-- Finds what you said in old conversations when it matters for your question.
+  A fact with an end, such as "estou de férias até dia 10", leaves by itself after that day.
+- Finds what you said in old conversations when it matters for your question, even if you now use other
+  words.
 - Works out sums, and if you turn them on, tells the weather and searches the web, showing its sources.
 - If you turn it on, shows a summary in the morning with news about AI, software development and
   Salesforce, in Portuguese.
-- Always asks before deleting, and logs every action.
+- Always asks before deleting, and logs every action. Forgetting a fact also hides the conversations
+  about it, and the question lists them.
 
 ## Setup
 
 You need Python 3.12 and Ollama. The default model, `qwen3.5:4b`, runs on a graphics card
-with 4 GB of memory. `qwen3.5:9b` is slower there, but makes fewer mistakes.
+with 4 GB of memory. `qwen3.5:9b` is slower there, but makes fewer mistakes. `embeddinggemma` finds
+old conversations by their meaning. It uses the processor and about 700 MB of memory, and Orbit also
+works without it.
 
 ```
 ollama pull qwen3.5:4b
+ollama pull embeddinggemma
 git clone https://github.com/Cralos28/orbit.git
 cd orbit
 python -m venv .venv

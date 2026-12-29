@@ -2,17 +2,21 @@
 
 import json
 import re
-from datetime import datetime
+from datetime import date, datetime
 
 from orbit import config, db, search, weather
 from orbit.calculator import calculate
-from orbit.dates import DAY_PATTERN, NEAR_DAYS, WEEKDAYS, find_day
+from orbit.context import exchanges_about
+from orbit.dates import DAY_PATTERN, NEAR_DAYS, WEEKDAYS, describe_day, find_day, settle_end
 
 # Not a real tool: the model picks it when there is nothing left to do.
 REPLY = "reply"
 # After it, the model can only reply: a web page must not be able to cause actions.
 WEB_SEARCH = "web_search"
+MAX_SHOWN = 6  # Conversations listed when asking to delete a memory.
+MAX_QUOTE = 70  # Letters of each one.
 MAX_NAME = 60  # Letters that the model writes to pick a memory.
+SAVED = "Memory saved: "
 # Start of the result of a deletion. In Portuguese because the user sees it as it is.
 DELETED = "Apagado: "
 DECLINED = "The user answered no to the confirmation. Nothing was deleted."
@@ -56,13 +60,18 @@ def _now():
 
 
 def save_memory(conn, content):
-    content = _required_text(content, "content")
-    db.save_memory(conn, content)
-    return f"Memory saved: {content}"
+    content, end = settle_end(_required_text(content, "content"), _now().date())
+    db.save_memory(conn, content, end and end.isoformat())
+    return f"{SAVED}{content}"
 
 
 def list_memories(conn):
-    return "\n".join(map(_name, db.list_memories(conn))) or "There are no memories."
+    lines = []
+    for memory in db.list_memories(conn):
+        day = memory["created"]
+        said = f", told on {describe_day(date.fromisoformat(day))}" if day else ""
+        lines.append(_name(memory) + said)
+    return "\n".join(lines) or "There are no memories."
 
 
 def run_calculation(conn, expression):
@@ -116,13 +125,37 @@ def _memories_to_delete(conn, memory_ids):
 
 def delete_memories(conn, memory_ids):
     contents = _memories_to_delete(conn, memory_ids)
-    db.delete_memories(conn, memory_ids)
+    db.delete_memories(conn, memory_ids, _exchanges_about(conn, contents))
     return f"{DELETED}{'; '.join(contents)}."
 
 
 def _confirm_delete_memories(conn, memory_ids):
     contents = _memories_to_delete(conn, memory_ids)
-    return "\n".join(["Apagar estas memórias?", *(f"  - {content}" for content in contents)])
+    lines = ["Apagar estas memórias?", *(f"  - {content}" for content in contents)]
+    about = db.exchanges(conn, _exchanges_about(conn, contents))
+    if about:
+        lines.append("Deixo também de usar estas conversas, que falam disso:")
+        for _, day, question, _ in about[-MAX_SHOWN:]:
+            text = " ".join(question.split())
+            text = text if len(text) <= MAX_QUOTE else text[: MAX_QUOTE - 1] + "…"
+            lines.append(f"  - {day[8:]}/{day[5:7]}: {text}")
+        if len(about) > MAX_SHOWN:
+            lines.append(f"  - e mais {len(about) - MAX_SHOWN}")
+    return "\n".join(lines)
+
+
+def _exchanges_about(conn, contents):
+    return sorted({i for content in contents for i in exchanges_about(conn, content)})
+
+
+def drop_replaced_memory(conn, memory):
+    """Delete a memory that a newer one makes false, after the user said yes.
+
+    The user is not asking to forget anything, so the old conversations stay.
+    """
+    db.delete_memories(conn, [memory["id"]])
+    arguments = json.dumps({"memory_ids": [memory["id"]]})
+    db.log_action(conn, "delete_memories", arguments, f"{DELETED}[apagado]")
 
 
 # `capability` is the node that lights up on the web page.
@@ -137,7 +170,9 @@ TOOLS = {
         "parameters": {
             "content": {
                 "type": "string",
-                "description": "The fact, as a short sentence in European Portuguese.",
+                "description": "One fact, as a short sentence in European Portuguese about the user, "
+                'such as "Tem um cão" or "O pai chama-se Rui". Save other facts one at a time. '
+                'If the user says until when it is true, keep it: "Está em obras até dia 3".',
             },
         },
         "required": ["content"],
@@ -243,7 +278,8 @@ def uses(conn, name, arguments):
     if name == "list_memories":
         ids = [memory["id"] for memory in db.list_memories(conn)]
     elif name == "save_memory":
-        ids = [m["id"] for m in db.list_memories(conn) if m["content"] == arguments.get("content")]
+        content, _ = settle_end(str(arguments.get("content")).strip(), _now().date())
+        ids = [m["id"] for m in db.list_memories(conn) if m["content"] == content]
     else:
         ids = arguments.get("memory_ids") or []
     return tool["capability"], ids
@@ -296,6 +332,9 @@ def run(conn, name, arguments, confirm):
     logged = result
     if name == "delete_memories" and result.startswith(DELETED):
         logged = f"{DELETED}[apagado]"  # Do not keep what the user asked to forget.
+    if result.startswith(SAVED):
+        # The same text as the memory, or deleting the memory would not find it in the log.
+        arguments = {"content": result.removeprefix(SAVED)}
     db.log_action(conn, name, json.dumps(arguments, ensure_ascii=False), logged)
     return result
 
@@ -308,7 +347,7 @@ def card(conn, name, arguments, result):
     if not succeeded(result):
         return None
     if name == "save_memory":
-        return {"label": "Memória guardada", "text": arguments["content"].strip()}
+        return {"label": "Memória guardada", "text": result.removeprefix(SAVED)}
     if name == WEB_SEARCH:
         text = " ".join(arguments["query"].split())
         return {"label": "Pesquisa na web", "text": text, "links": search.links(result)}

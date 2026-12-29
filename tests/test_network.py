@@ -28,7 +28,7 @@ def test_links_join_shared_words_and_talks_in_a_row(conn):
 
 def test_forgotten_conversations_leave_the_network(conn):
     db.save_exchange(conn, "Sou alérgico", "Certo.")
-    db.cut_history(conn)
+    db.hide_exchanges(conn, [1])
     assert network.build(conn, "2026-12-28") == {"points": [], "links": []}
 
 

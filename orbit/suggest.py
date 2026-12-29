@@ -5,12 +5,17 @@ false. The model only points at them. The user always decides, so nothing is sav
 """
 
 import json
+import re
+from datetime import date
 
 import httpx
 
 from orbit import config
-from orbit.context import stem, subject_words
+from orbit.context import stems
+from orbit.dates import settle_end
 
+# "Tem de entregar o IRS até sexta" is something to do, not a fact.
+TO_DO = re.compile(r"(tem|terá) (de|que)|precisa|deve\b|falta", re.IGNORECASE)
 MAX_TEXT = 600  # Longer messages are usually pasted from somewhere else.
 OPTIONS = {"temperature": 0, "presence_penalty": 0, "num_predict": 100}
 SCHEMA = {
@@ -63,16 +68,18 @@ NONE = "none"
 def find(client, text, known, interrupted):
     """Return a lasting fact that the message tells about the user, or None.
 
-    `known` are the facts already saved or refused. Gives up when the user needs the model.
+    A fact also lasts when it says until when, as in "Está de férias até dia 10". `known` are the
+    facts already saved or refused. Gives up when the user needs the model.
     """
     if len(text) > MAX_TEXT or len(text.split()) < 2:
         return None
     found = _ask(client, PROMPT, text, SCHEMA, interrupted)
     if found is None:
         return None
-    fact = " ".join(found["fact"].split())
-    lasting = found["lasts"] == "years" and found["about"] in ("user", "family")
-    return fact if fact and lasting and not _is_known(fact, known) else None
+    fact, end = settle_end(" ".join(found["fact"].split()), date.today())
+    lasts = found["lasts"] == "years" or (end and not TO_DO.match(fact))
+    wanted = fact and lasts and found["about"] in ("user", "family")
+    return fact if wanted and not _is_known(fact, known) else None
 
 
 def outdated(client, fact, memories, interrupted):
@@ -119,9 +126,5 @@ def _ask(client, prompt, text, schema, interrupted):
 
 def _is_known(fact, known):
     """Tell whether one of the known facts already has all the subjects of this one."""
-    subjects = _subjects(fact)
-    return any(fact == other or (subjects and subjects <= _subjects(other)) for other in known)
-
-
-def _subjects(fact):
-    return {stem(word) for word in subject_words(fact)}
+    subjects = stems(fact)
+    return any(fact == other or (subjects and subjects <= stems(other)) for other in known)

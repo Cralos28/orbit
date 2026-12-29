@@ -51,6 +51,16 @@ LASTING = (
     "O meu turno começa às 7h.",
 )
 
+# They do not last for years, but say until when.
+ENDING = (
+    "Estou de férias até dia 10.",
+    "A minha sogra fica cá em casa até ao próximo domingo.",
+    "Estou a tomar antibiótico até sexta, posso beber vinho?",
+    "Vou estar em Madrid até 20 de janeiro.",
+    "Tenho a cozinha em obras até ao fim do mês, que jantar faço sem fogão?",
+    "O meu filho está sem escola até dia 8.",
+)
+
 OTHERS = (
     "Hoje está frio.",
     "Lembra-me de comprar leite amanhã.",
@@ -101,6 +111,9 @@ OTHERS = (
     "Quantos dias faltam para 7 de setembro?",
     "O Rui trabalha em Beja.",
     "Não tenho tempo hoje.",
+    "Tenho de renovar o passe até dia 5.",
+    "O meu chefe está em Paris até sexta.",
+    "Preciso do relatório pronto até amanhã.",
 )
 
 # A new memory, and the older one it makes false.
@@ -183,7 +196,7 @@ def main():
     config.MODEL = sys.argv[1] if len(sys.argv) > 1 else config.MODEL
     client = Client(host=config.OLLAMA_HOST)
     start = time.perf_counter()
-    for name, texts, wanted in (("lasting", LASTING, True), ("others", OTHERS, False)):
+    for name, texts, wanted in (("lasting", LASTING, True), ("ending", ENDING, True), ("others", OTHERS, False)):
         right = 0
         for text in texts:
             fact = suggest.find(client, text, [], lambda: False)
@@ -200,7 +213,7 @@ def main():
             right += ok
             print("ok  " if ok else "FAIL", new, "|", old, f"-> {found}" if found else "", flush=True)
         print(f"{name}: {right}/{len(pairs)}")
-    print(f"{(time.perf_counter() - start) / len(LASTING + OTHERS + REPLACED + KEPT):.1f} s each")
+    print(f"{(time.perf_counter() - start) / len(LASTING + ENDING + OTHERS + REPLACED + KEPT):.1f} s each")
 
 
 if __name__ == "__main__":

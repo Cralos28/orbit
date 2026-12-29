@@ -165,8 +165,7 @@ class Session:
             if old:
                 if accepted:
                     # The page has already asked, naming both memories.
-                    delete = {"memory_ids": [old["id"]]}
-                    tools.run(conn, "delete_memories", delete, lambda question: True)
+                    tools.drop_replaced_memory(conn, old)
             elif accepted:
                 tools.run(conn, "save_memory", {"content": fact}, lambda question: False)
                 self._saved = [m for m in db.list_memories(conn) if m["content"] == fact]

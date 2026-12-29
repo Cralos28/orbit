@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 
-from orbit.dates import describe_day, find_day
+from orbit.dates import describe_day, find_day, settle_end
 
 SUNDAY = date(2026, 12, 27)
 
@@ -42,3 +42,42 @@ def test_day_31_skips_shorter_months():
 
 def test_describe_day():
     assert describe_day(date(2027, 3, 2)) == "terça-feira, 2 de março de 2027"
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("Está de férias até dia 10", "Está de férias até 10 de janeiro de 2027"),
+        ("Está fora até ao dia 3 de março, em Roma", "Está fora até 3 de março de 2027, em Roma"),
+        ("Tem visitas até ao próximo domingo.", "Tem visitas até 3 de janeiro de 2027."),
+        ("Toma antibiótico até sexta", "Toma antibiótico até 1 de janeiro de 2027"),
+        ("Está em Faro até sexta-feira, 1 de janeiro", "Está em Faro até 1 de janeiro de 2027"),
+        ("Está em obras até ao fim do mês", "Está em obras até 31 de dezembro de 2026"),
+        ("Não bebe até ao fim do ano", "Não bebe até 31 de dezembro de 2026"),
+        ("Está de férias até 10 de janeiro de 2027", "Está de férias até 10 de janeiro de 2027"),
+    ],
+)
+def test_the_end_of_a_fact_becomes_a_full_date(text, expected):
+    written, end = settle_end(text, SUNDAY)
+    assert written == expected
+    assert describe_day(end).partition(", ")[2] in written
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Trabalha de segunda até sexta",
+        "Está aberto de segunda-feira até sábado",
+        "Trabalha até às 18h",
+        "Conta até 10",
+        "Viveu em Braga até 2019",
+        "Gosta até de favas",
+        "Está fora até 31 de fevereiro",
+    ],
+)
+def test_facts_without_an_end_stay_as_they_are(text):
+    assert settle_end(text, SUNDAY) == (text, None)
+
+
+def test_the_month_ends_on_its_last_day():
+    assert settle_end("até ao fim do mês", date(2028, 2, 5))[1] == date(2028, 2, 29)

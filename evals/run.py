@@ -82,6 +82,7 @@ class EvalClient:
 def prepare(conn, case):
     for memory in case.memories:
         db.save_memory(conn, memory)
+    conn.execute("UPDATE memories SET created = '2027-03-01'")  # Always the same prompt.
     for question, answer in case.history:
         db.save_exchange(conn, question, answer)
 
@@ -99,7 +100,7 @@ def same(found, wanted):
 
 def problems(conn, case, answer):
     """List what is different from what the case wants."""
-    memories = [memory["content"] for memory in db.list_memories(conn)]
+    memories = [" ".join(filter(None, [m["content"], m["until"]])) for m in db.list_memories(conn)]
     want_memories = case.memories if case.want_memories is None else case.want_memories
 
     found = []
