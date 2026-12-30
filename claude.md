@@ -154,9 +154,10 @@ by name, because it mixed up their numbers.
 
 ## Next steps
 
-v1.0.0 is released: chat, tasks, reminders, memories, confirmations, web page and streaming.
+v1.0.0 was released with chat, tasks, reminders, memories, confirmations, web page and streaming. v2.0.0 was released on
+2026-12-30 with the steps below.
 
-**v2, a smarter Orbit** (branch `v2`). The results of steps 1 to 6 are from when Orbit still had tasks:
+**v2, a smarter Orbit** (done). The results of steps 1 to 6 are from when Orbit still had tasks:
 
 1. ~~**Evaluation**: measure each change and compare models.~~ (done)
    First 40 sentences, RTX 3050 laptop, 2026-12-27: `qwen3.5:9b` 37/40 (median 11.1 s), `qwen3.5:4b` 33/40 (5.1 s),
