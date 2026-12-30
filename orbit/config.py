@@ -39,5 +39,9 @@ HOME_PLACE = os.getenv("HOME_PLACE", "").strip()
 SEARXNG_URL = _address("SEARXNG_URL")
 # News in the morning summary. Off by default, because it asks a few sites for their articles.
 NEWS_ENABLED = os.getenv("NEWS_ENABLED", "false").strip().lower() == "true"
+# The voice is on if its models are here. `python infra/voice.py` downloads them.
+VOICE_DIR = ROOT / os.getenv("VOICE_DIR", "data/voice")
+VOICE = os.getenv("VOICE", "pt_PT-dii-high").strip()
+VOICE_SPEED = float(os.getenv("VOICE_SPEED", "1"))
 # How many past messages are sent to the model with each request, if they fit.
 HISTORY_LIMIT = int(os.getenv("HISTORY_LIMIT", "20"))

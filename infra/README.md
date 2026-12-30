@@ -3,6 +3,7 @@
 What Orbit needs around it. The application itself is in the folder above.
 
 - `start.py`: starts the services and then the web page
+- `voice.py`: downloads the models of the voice to `data/voice`
 - `compose.yml`: the services, in Docker
 - `searxng/settings.yml`: settings of the search engine
 
@@ -11,6 +12,7 @@ Run these from the main folder:
 | To | Command |
 |---|---|
 | Start everything | `python infra/start.py` |
+| Install the voice | `python infra/voice.py` |
 | See the services | `docker compose --env-file .env -f infra/compose.yml ps` |
 | See their messages | `docker compose --env-file .env -f infra/compose.yml logs` |
 | Update them | `docker compose --env-file .env -f infra/compose.yml pull`, then start again |

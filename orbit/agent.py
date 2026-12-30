@@ -49,6 +49,8 @@ class Interface:
     The defaults show nothing and refuse every confirmation.
     """
 
+    aloud = False  # The answer will be spoken, so it must be short.
+
     def confirm(self, question):
         """Ask a yes/no question. Nothing is deleted unless this returns True."""
         return False
@@ -193,6 +195,7 @@ class Turn:
             self.results,
             [memory["content"] for memory in db.list_memories(self.conn)],
             datetime.now(),
+            self.interface.aloud,
         )
         self.messages.append({"role": "system", "content": prompt})
         for piece in self._chat(REPLY_OPTIONS):

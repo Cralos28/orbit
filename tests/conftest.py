@@ -1,6 +1,6 @@
 import pytest
 
-from orbit import config, db, meaning, news, search, weather
+from orbit import config, db, meaning, news, search, voice, weather
 
 
 @pytest.fixture
@@ -11,7 +11,7 @@ def conn(tmp_path):
 
 
 @pytest.fixture(autouse=True)
-def no_network_or_personal_settings(monkeypatch):
+def no_network_or_personal_settings(monkeypatch, tmp_path):
     def refuse(*args, **params):
         raise AssertionError("tests must not use the network")
 
@@ -19,6 +19,9 @@ def no_network_or_personal_settings(monkeypatch):
     monkeypatch.setattr(search, "_request", refuse)
     monkeypatch.setattr(news, "_get", refuse)
     monkeypatch.setattr(meaning, "_request", refuse)
+    monkeypatch.setattr(voice, "_listener", refuse)
+    monkeypatch.setattr(voice, "_speaker", refuse)
+    monkeypatch.setattr(config, "VOICE_DIR", tmp_path / "voice")
     monkeypatch.setattr(config, "SEARCH_MODEL", "")
     monkeypatch.setattr(config, "NEWS_ENABLED", False)
     monkeypatch.setattr(config, "USER_NAME", "")

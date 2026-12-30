@@ -27,6 +27,12 @@ form { display: flex; gap: 0.6rem; width: 100%; max-width: 46rem; margin: 0 auto
 /* When it starts, Orbit goes up and the conversation opens below */
 .talking .slot { flex: 0 0 42%; }
 .talking form { padding-bottom: 1.4rem; }
+.voice { min-height: 1.55em; padding: 0 1.25rem; text-align: center; font: 0.875rem/1.55 var(--font-tech); color: var(--accent); }
+.voice.error { color: var(--problem); }
+.microphone { flex: none; width: 3.4rem; display: grid; place-items: center; }
+form .microphone { padding: 0; }
+.microphone svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.microphone[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 .chat {
   flex: 1 1 0;
   display: flex;

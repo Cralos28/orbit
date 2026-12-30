@@ -19,6 +19,7 @@ computer. Only the weather, web search and news, all off by default, go outside.
 - Works out sums, and if you turn them on, tells the weather and searches the web, showing its sources.
 - If you turn it on, shows a summary in the morning with news about AI, software development and
   Salesforce, in Portuguese.
+- If you install its voice, listens and speaks. Say "Hey Orbit" and ask. What it hears never leaves your computer.
 - Always asks before deleting, and logs every action. Forgetting a fact also hides the conversations
   about it, and the question lists them.
 
@@ -58,6 +59,27 @@ and you can make it forget any topic.
 Web search uses [SearXNG](https://docs.searxng.org) in Docker, on your computer. See
 [infra/README.md](infra/README.md). After that, `python infra/start.py` starts everything.
 
+## Voice
+
+```
+python infra/voice.py
+```
+
+This downloads the models once: about 550 MB, and 720 MB on the disk. Restart Orbit and press the microphone on the page.
+Use Edge or Chrome. The browser asks for the microphone the first time.
+
+- Say "Hey Orbit" and your question, together or after the sound. Then go on talking without the name.
+  After 10 seconds of silence Orbit waits for its name again.
+- "Orbit, para" stops an answer. While Orbit speaks, only its name interrupts it.
+- When Orbit asks something, such as before deleting, answer "sim" or "não".
+- What is said before the name is turned into text on your computer, only to look for the name, and thrown away.
+
+The voice uses the processor and up to 2 GB of memory, and very little while it waits. Change it with `VOICE` in `.env`.
+Speech is recognised by [Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (CC BY 4.0) and spoken by
+[Piper](https://github.com/OHF-Voice/piper1-gpl) voices, through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx).
+The voices Dii and Miro are for non-commercial use only (CC BY-NC 4.0 family); `pt_PT-tugao-medium` is free of
+restrictions (CC0), but less clear.
+
 ## Speed
 
 Orbit puts the whole model in the graphics card and keeps it there for an hour after the last use. With
@@ -67,6 +89,7 @@ shorter `KEEP_LOADED` in `.env`. Set `FULL_GPU=false` too for a model bigger tha
 ## Limits
 
 - There is no login, so the web server only accepts connections from the same computer.
+- Orbit does not know who is speaking. After its name, anybody in the room can answer it, the television too.
 - There are no tasks or reminders. Orbit says so when you ask for one.
 - The model can misunderstand a request. Check the action cards, which show what was really done.
 

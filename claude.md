@@ -63,6 +63,13 @@ Both show a card written by the code, because the model may repeat the numbers w
 Web search goes through SearXNG, in Docker on this computer, only if `SEARXNG_URL` is in `.env`. The card shows
 the words searched for and the sources. After a search the model can only reply: a page may hold orders for it.
 
+Orbit has a voice if its models are in `data/voice`; `infra/voice.py` downloads them. A button on the page turns on the
+microphone. Everything runs on the processor, with `sherpa-onnx`: Silero finds the phrases, Parakeet turns them into
+text and Piper speaks. The conversation starts with "Hey Orbit" and goes on without it until 10 seconds of silence. While
+Orbit works or speaks, only a phrase that starts with its name counts, because it may hear itself. What is not for Orbit is
+thrown away by the code, before the model. A spoken question gets a short spoken answer, one sentence at a time, and
+confirmations accept only a clear "sim" or "não". The terminal has no voice.
+
 Only if `NEWS_ENABLED=true` in `.env`, the first time the page opens each day, from 6:00, it shows the summary of the
 day: two news for each area (AI, software development, Salesforce).
 They come from RSS feeds and the model summarises them one at a time, in the background; the user's requests go
@@ -87,6 +94,7 @@ by name, because it mixed up their numbers.
   `npm --prefix frontend run build`
 - Everything: `python infra/start.py` (starts SearXNG, then the web page)
 - Web page only: `python web.py` (-http://localhost:8000)
+- Install the voice, once: `python infra/voice.py`
 - Terminal: `python main.py`
 - Tests: `python -m pytest`
 - Evaluate models with the real Ollama: `python -m evals.run qwen3.5:9b qwen3.5:4b` (minutes per model).
@@ -99,7 +107,8 @@ by name, because it mixed up their numbers.
 - `web.py`: local web server, using only the standard library. It answers only its own page
 - `frontend/`: the web page, in React with Vite and plain JavaScript. Theme colours are in
   `frontend/src/theme.css`, Orbit is drawn in
-  `frontend/src/drawing.js`, the conversation is `frontend/src/Chat.jsx` and the summary of the day is `frontend/src/Summary.jsx`. Node is only needed to build it
+  `frontend/src/drawing.js`, the conversation is `frontend/src/Chat.jsx` and the summary of the day is `frontend/src/Summary.jsx`.
+  The microphone and the sound are in `frontend/src/voice.js` and `frontend/public/microphone.js`. Node is only needed to build it
 - `static/`: the built page, served by `web.py`. Never edit it by hand; commit it with `frontend/`,
   so the Raspberry Pi does not need Node
 - `main.py`: terminal interface
@@ -122,6 +131,9 @@ by name, because it mixed up their numbers.
 - `orbit/calculator.py`: sums, without ever running Python code
 - `orbit/search.py`: web search, asking SearXNG
 - `infra/`: starting everything, Docker and the settings of the services. See `infra/README.md`
+- `orbit/voice.py`: the models of the voice, from sound to text and from text to sound
+- `orbit/listen.py`: finds "Hey Orbit", and decides if a phrase is for Orbit, a stop, a yes or a no
+- `orbit/speech.py`: cuts the answer into sentences, and writes hours, dates and prices the way they are read
 - `orbit/weather.py`: forecasts. Only the place, its coordinates and the day are sent outside
 - `orbit/config.py`: settings read from `.env`
 - `orbit/context.py`: chooses the messages the model sees: the recent ones that fit in
@@ -224,8 +236,16 @@ on their servers; and automations that act without confirmation. The ideas worth
 
 **v3**, in this order. Carlos wants the voice first and the house last:
 
-1. **Voice** in European Portuguese, activated by "Hey Orbit". The conversation goes on without repeating the name, and
-   Orbit stops listening to it after a silence.
+1. ~~**Voice** in European Portuguese, activated by "Hey Orbit". The conversation goes on without repeating the name, and
+   Orbit stops listening to it after a silence.~~ (done, but not yet tried with Carlos' own voice)
+   The name was found in 94 of 105 samples with noise, spoken by seven computer voices, and never in recordings of 80
+   real people talking about other things. Parakeet missed about 1 word in 6 in such recordings, Whisper turbo 1 in 4
+   and took 8 times longer. Orbit starts to speak about 3 seconds after the end of a question.
+   What did not work: a model made only to find the name (English, 0 with Portuguese voices), hearing the name without
+   telling the model to expect it (about 66%), and `sherpa-onnx` 2.0, which cannot use the Piper voices.
+   The model guesses the language and heard "see" in "sim", so a Portuguese sentence of Orbit's goes before each phrase.
+   The prompt now separates facts about the user from what the model knows about the world: before, it refused to tell
+   the history of Portugal.
 2. **Login and profiles**: Carlos controls everything, his brother only his own room. Permissions
    are checked in code, not in the prompt.
 3. **Move to the Raspberry Pi**: Docker, automatic start, database backups and a plan for when

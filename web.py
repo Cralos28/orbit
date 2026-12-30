@@ -1,5 +1,6 @@
 """Local web interface. Listens only on this computer."""
 
+import binascii
 import json
 import os
 import queue
@@ -13,21 +14,24 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import httpx
 from ollama import Client, ResponseError
 
-from orbit import config, db, llm, meaning, network, suggest, summary, taste, tools
+from orbit import config, db, listen, llm, meaning, network, suggest, summary, taste, tools, voice
 from orbit.agent import Interface, ask, explain_error
 from orbit.brief import Brief, day_of
+from orbit.speech import Sentences
 
 HOST = "127.0.0.1"
 CONFIRM_SECONDS = 60
 LAST_EVENTS = {"answer", "error", "confirm"}
 MAX_BODY = 20_000
 MAX_TEXT = 4_000
+MAX_SAID = 1_000
 HEALTH_SECONDS = 3
 # Built from `frontend/` with `npm run build`.
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
+    "/microphone.js": ("microphone.js", "text/javascript; charset=utf-8"),
 }
 
 
@@ -43,7 +47,8 @@ class Session:
     """Handles one message at a time, in a thread that can pause for a confirmation.
 
     `send` and `confirm` return a queue of events to show. Each event is a dictionary with
-    one key: `text`, `action` and `use` while working, then one of `LAST_EVENTS`.
+    one key: `text`, `action` and `use` while working, then one of `LAST_EVENTS`. When the answer is to
+    be spoken there is also `say`, with one sentence at a time.
     """
 
     def __init__(self, client, db_path, confirm_seconds=CONFIRM_SECONDS, health_client=None):
@@ -58,18 +63,19 @@ class Session:
         self._unread = None  # The last message, until it is searched for something to remember.
         self._saved = []  # New memories, until they are compared with the older ones.
         self._suggestion = None  # (id, fact, memory it replaces or None), waiting for the user.
+        self._listening = (None, None)  # (id, Listener) of the page that has the voice on.
         self._stop = threading.Event()
         self._pending_lock = threading.Lock()
         self._pending = None  # (id, queue for the user's yes/no, queue for the next event)
 
-    def send(self, text):
+    def send(self, text, aloud=False):
         if not self._busy.acquire(blocking=False):
             raise Busy
         self._stop.clear()
         self._unread = self._suggestion = None
         self._saved = []
         events = queue.Queue()
-        threading.Thread(target=self._work, args=(text, events), daemon=True).start()
+        threading.Thread(target=self._work, args=(text, aloud, events), daemon=True).start()
         return events
 
     def wake(self):
@@ -83,6 +89,19 @@ class Session:
             meaning.load()
         except (ConnectionError, ResponseError, httpx.HTTPError):
             pass  # The page already says when there is a problem.
+
+    def start_voice(self):
+        """Start to listen for one page. Another one that was listening is left out."""
+        voice.load()
+        listener = listen.Listener(voice.Detector(), voice.hear, voice.RATE)
+        self._listening = (secrets.token_hex(16), listener)
+        return {"id": self._listening[0]}
+
+    def hear(self, listening_id, sound, busy):
+        current, listener = self._listening
+        if current is None or current != listening_id:
+            raise NotListening
+        return listener.add(voice.from_bytes(sound), busy)
 
     def stop(self):
         """Ask the current message to stop. Actions already done are kept."""
@@ -107,6 +126,7 @@ class Session:
                 "memories": db.list_memories(conn),
                 "topics": taste.topics(conn, datetime.now().date()),
                 "network": network.build(conn, day_of(datetime.now())),
+                "voice": voice.available(),
                 "capabilities": sorted(used | ({"news"} if config.NEWS_ENABLED else set())),
             }
         finally:
@@ -197,20 +217,21 @@ class Session:
             return {"model": config.MODEL, "problem": problem}
         return {"model": config.MODEL, "problem": None}
 
-    def _work(self, text, events):
+    def _work(self, text, aloud, events):
         try:
-            event = self._answer(text, events)
+            event = self._answer(text, aloud, events)
         finally:
             self._busy.release()
         events.put(event)
 
-    def _answer(self, text, events):
+    def _answer(self, text, aloud, events):
         try:
             conn = db.connect(self.db_path)
             try:
-                page = Page(self, events)
+                page = Page(self, events, aloud)
                 before = db.list_memories(conn)
                 answer = ask(self.client, conn, text, page)
+                page.say_the_rest()
                 if not self.stopped():
                     self._saved = [m for m in db.list_memories(conn) if m not in before]
                     if not page.used_memories:
@@ -254,12 +275,16 @@ class Session:
 class Page(Interface):
     """Sends what the agent shows to the web page."""
 
-    def __init__(self, session, events):
+    def __init__(self, session, events, aloud=False):
         self.session = session
         self.events = events
+        self.aloud = aloud
         self.used_memories = False
+        self._sentences = Sentences()
 
     def confirm(self, question):
+        if self.aloud:
+            self._say(self._sentences.finish() + [f"{question}\nSim ou não?"])
         return self.session.ask_user(question, self.events)
 
     def show_action(self, card):
@@ -271,9 +296,23 @@ class Page(Interface):
 
     def show_text(self, piece):
         self.events.put({"text": piece})
+        if self.aloud:
+            self._say(self._sentences.add(piece))
+
+    def say_the_rest(self):
+        self._say(self._sentences.finish())
+
+    def _say(self, sentences):
+        if not self.stopped():
+            for sentence in sentences:
+                self.events.put({"say": sentence})
 
     def stopped(self):
         return self.session.stopped()
+
+
+class NotListening(Exception):
+    """The voice is off, or on in another page."""
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -303,7 +342,9 @@ class Handler(BaseHTTPRequestHandler):
                 text = body.get("text")
                 if not isinstance(text, str) or not 0 < len(text.strip()) <= MAX_TEXT:
                     return self._send_json(400, {"error": "Mensagem vazia ou longa demais."})
-                return self._send_events(session.send(text.strip()))
+                return self._send_events(session.send(text.strip(), body.get("aloud") is True))
+            if self.path.startswith("/api/voice/"):
+                return self._voice(self.path.removeprefix("/api/voice/"), body)
             if self.path == "/api/brief":
                 session.brief.start()
                 return self._send_json(200, session.brief.read())
@@ -340,10 +381,33 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(
                 409, {"error": "Ainda estou a tratar do pedido anterior. Tenta daqui a pouco."}
             )
+        except NotListening:
+            return self._send_json(409, {"error": "A voz foi ligada noutra página."})
         except Expired:
             return self._send_json(
                 409, {"error": "Esta confirmação já não é válida. Nada mais foi apagado."}
             )
+        self._send_json(404, {"error": "Não encontrado."})
+
+    def _voice(self, action, body):
+        if not voice.available():
+            return self._send_json(404, {"error": "A voz não está instalada."})
+        if action == "start":
+            return self._send_json(200, self.server.session.start_voice())
+        if action == "hear":
+            try:
+                sound = binascii.a2b_base64(body.get("audio"), strict_mode=True)
+                if len(sound) % 2:
+                    raise ValueError
+            except (TypeError, ValueError):
+                return self._send_json(400, {"error": "Pedido inválido."})
+            busy = body.get("busy") is True
+            return self._send_json(200, self.server.session.hear(body.get("id"), sound, busy))
+        if action == "say":
+            text = body.get("text")
+            if not isinstance(text, str) or not 0 < len(text.strip()) <= MAX_SAID:
+                return self._send_json(400, {"error": "Pedido inválido."})
+            return self._send(200, voice.say(text), "audio/wav")
         self._send_json(404, {"error": "Não encontrado."})
 
     def _own_hosts(self):

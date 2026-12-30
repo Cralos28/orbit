@@ -13,13 +13,17 @@ ASKED_FOR_REMINDER = re.compile(
     r"|\b(tarefa|lembrete|alarme|alerta)s?\b",
     re.IGNORECASE,
 )
-NO_REMINDERS = """Orbit has no tasks, reminders or alerts. If the user asks for one, say that you cannot do it.
+NO_REMINDERS = """Orbit has no tasks, reminders or alerts. If the user asks for one, or to delete one, say that you cannot do it.
 """
 
 # "Tenho de comprar arroz amanhã". Without this, the small model made up an allergy, or answered that
 # it knew nothing about rice.
 ONLY_A_REMARK = """If the message only tells you something, without asking for anything, react to it in one short and
 friendly sentence. Do not say what you know or do not know.
+Nothing was saved, so do not say "fica guardado", "registei" or "vou lembrar-me".
+"""
+
+SPOKEN = """This answer will be read aloud: give it in one to three short sentences, without lists or symbols.
 """
 
 
@@ -86,7 +90,7 @@ When asked for the next step, answer in JSON. Examples:
 {weather}{web}- "Que dia cansativo" -> {{"tool": "{tools.REPLY}"}}"""
 
 
-def build_reply_prompt(question, results, memories, now):
+def build_reply_prompt(question, results, memories, now, aloud=False):
     """Ask for the final answer, stating what was really done in this turn."""
     done = "\n".join(f"- {result}" for result in results) or (
         "- No tool was used. Nothing was saved, changed or removed."
@@ -103,11 +107,14 @@ def build_reply_prompt(question, results, memories, now):
     known = (
         "About the user, only if it matters for the answer. The conversation above may be out of date: "
         f"when it\ndisagrees with these facts, the facts are right:\n{facts}\n"
+        "If they ask about eating or drinking something that one of them makes dangerous, such as an allergy, "
+        "the\nanswer starts with \"Não\".\n"
         if facts
         else ""
     )
-    remark = "" if results or "?" in question else ONLY_A_REMARK
     reminder = NO_REMINDERS if ASKED_FOR_REMINDER.search(question) else ""
+    remark = "" if results or reminder or "?" in question else ONLY_A_REMARK
+    spoken = SPOKEN if aloud and not remark else ""  # A remark is already short.
     return f"""Right now it is {describe_day(today)}, {now:%H:%M}.
 Now write the answer to the user's last message: plain text, no JSON.
 Tool results in this turn:
@@ -115,10 +122,11 @@ Tool results in this turn:
 Days, only if the answer needs one:
 {days}
 {known}If the user asks about something said earlier, look for it in the whole conversation above.
-If the message is a general question, answer it with what you know.
 You are not the user. Say the facts about them with "és", "tens" or "vives", never with "sou",
-"tenho" or "vivo". Use only the facts listed here or in the conversation.
+"tenho" or "vivo". About the user, use only the facts listed here or in the conversation.
+If the message is about anything else, such as history, science or a recipe, answer it with what you know about
+the world.
 Never say you created, saved or deleted anything that is not listed above.
 {reminder}If something they asked for was not done, say so. Do not say you noted the request.
-{remark}
+{remark}{spoken}
 The message to answer: {question}"""

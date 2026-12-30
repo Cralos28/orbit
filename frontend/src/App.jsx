@@ -5,6 +5,7 @@ import { doingOf } from "./capabilities.js";
 import Chat from "./Chat.jsx";
 import Network from "./Network.jsx";
 import Summary from "./Summary.jsx";
+import Voice from "./voice.js";
 
 const HEALTH_INTERVAL = 30_000;
 const BRIEF_INTERVAL = 2_000;
@@ -17,6 +18,7 @@ const EMPTY = {
   capabilities: [],
 };
 const NOTHING = { answer: "", trail: [] };
+const ASLEEP = { awake: false, speaking: false };
 const NO_NEWS = { news: [], working: false, notes: [] };
 
 // Private windows may refuse to save things. The page still works.
@@ -52,6 +54,13 @@ export default function App() {
   const [summary, setSummary] = useState(null); // Its settings, while it is open.
   const [summaryTrail, setSummaryTrail] = useState([]);
   const [suggestion, setSuggestion] = useState(null); // A fact to remember, or a memory to replace.
+  const [voice, setVoice] = useState(null); // The microphone and the voice, while they are on.
+  const [hearing, setHearing] = useState(null); // What the server hears, or null until it is ready.
+  const [speaking, setSpeaking] = useState(false); // Orbit is speaking.
+  const [voiceProblem, setVoiceProblem] = useState(null);
+  const aloud = useRef(false); // The last request was spoken, so the answer is too.
+  const waiting = useRef(null); // What was asked while Orbit was still stopping.
+  const page = useRef({}); // The current functions, for the voice, which lives longer than one drawing.
   const latest = useRef(0); // Tells apart the suggestions of older messages.
   const input = useRef(null);
   const slot = useRef(null); // Where the network is drawn.
@@ -147,7 +156,13 @@ export default function App() {
   async function lookForMemory() {
     const asked = ++latest.current;
     const { suggestion } = await request("/api/suggestion", {});
-    if (suggestion && asked === latest.current) setSuggestion(suggestion);
+    if (!suggestion || asked !== latest.current) return;
+    setSuggestion(suggestion);
+    say(
+      suggestion.replaces
+        ? `Troco “${suggestion.replaces}” por “${suggestion.fact}”?`
+        : `Queres que me lembre disto? ${suggestion.fact}`
+    );
   }
 
   async function answerSuggestion(accepted) {
@@ -155,6 +170,7 @@ export default function App() {
     const state = await request("/api/suggestion/answer", { id: suggestion.id, accepted });
     if (state.error) return;
     setSaved(state);
+    say(!accepted ? "Está bem." : suggestion.replaces ? "Já troquei." : "Fica guardado.");
     // The new memory may make an older one false.
     if (accepted && !suggestion.replaces) lookForMemory();
   }
@@ -170,6 +186,8 @@ export default function App() {
     for await (const event of stream(path, body)) {
       if (event.text) {
         setTurn((current) => ({ ...current, answer: current.answer + event.text }));
+      } else if (event.say) {
+        if (page.current.busy) say(event.say); // Not after being told to stop.
       } else if (event.use) {
         setTurn((current) => ({ ...current, trail: extend(current.trail, event.use) }));
       } else if (event.action) {
@@ -184,12 +202,18 @@ export default function App() {
         const content = event.error ?? event.answer;
         add({ role: error ? "error" : "assistant", content });
         setTurn((current) => ({ ...current, answer: "" }));
-        if (error) checkHealth();
+        if (error) {
+          say(content);
+          checkHealth();
+        }
       }
     }
     await loadState();
     setStatus("idle");
-    lookForMemory();
+    const next = waiting.current;
+    waiting.current = null;
+    if (next) ask(next, true);
+    else lookForMemory();
   }
 
   function submit(event) {
@@ -197,18 +221,73 @@ export default function App() {
     const question = text.trim();
     if (!question || status !== "idle") return;
     setText("");
+    voice?.silence();
+    ask(question, false);
+  }
+
+  function ask(question, spoken) {
+    aloud.current = spoken;
     latest.current++;
     setSuggestion(null);
     add({ role: "user", content: question });
     setTalking(true);
     setTurn(NOTHING);
-    exchange("/api/messages", { text: question });
+    exchange("/api/messages", { text: question, aloud: spoken });
   }
 
   function stop() {
+    voice?.silence();
+    if (status !== "thinking") return;
     setStatus("stopping");
     request("/api/stop", {});
   }
+
+  function say(sentence) {
+    if (aloud.current) page.current.voice?.say(sentence);
+  }
+
+  // Do what was said. The server already threw away what was not for Orbit.
+  function hear({ text, called, stop: quiet, answer, awake, speaking }) {
+    setHearing((current) =>
+      current?.awake === awake && current.speaking === speaking ? current : { awake, speaking }
+    );
+    if ((!text && !called && !quiet) || status === "loading") return;
+    if (summary) setSummary(null);
+    if (confirmation) {
+      if (answer !== null || quiet) answerConfirmation(answer === true);
+      else if (text) voice.say("Diz sim ou não.");
+      else voice.chime();
+      return;
+    }
+    stop();
+    if (quiet) return;
+    if (!text) voice.chime();
+    else if (suggestion && answer !== null) answerSuggestion(answer);
+    else if (status === "idle") ask(text, true);
+    else waiting.current = text;
+  }
+
+  page.current = { hear, voice, busy: status === "thinking" };
+
+  function toggleVoice() {
+    if (voice) return voice.end();
+    const started = new Voice({
+      isBusy: () => page.current.busy,
+      onHeard: (heard) => page.current.hear(heard),
+      onSpeaking: setSpeaking,
+      onEnd: (reason) => {
+        setVoice(null);
+        setHearing(null);
+        setVoiceProblem(reason);
+      },
+    });
+    setVoiceProblem(null);
+    setVoice(started);
+    started.start().then(() => started.on && setHearing((current) => current ?? ASLEEP));
+  }
+
+  // The microphone must not stay on after the page is gone.
+  useEffect(() => () => voice?.end(), [voice]);
 
   function answerConfirmation(accepted) {
     setConfirmation(null);
@@ -279,6 +358,11 @@ export default function App() {
           ) : (
             <h2>{saved.hello && `${saved.hello} Em que posso ajudar?`}</h2>
           )}
+          {(voice || voiceProblem) && (
+            <p className={voiceProblem ? "voice error" : "voice"} role="status">
+              {voiceProblem ?? describeVoice(hearing, status, speaking)}
+            </p>
+          )}
           <form onSubmit={submit}>
             <label htmlFor="text" className="hidden-label">
               Fala com o Orbit
@@ -292,7 +376,22 @@ export default function App() {
               autoComplete="off"
               placeholder="Fala com o Orbit"
             />
-            {working ? (
+            {saved.voice && (
+              <button
+                type="button"
+                className="microphone"
+                onClick={toggleVoice}
+                aria-pressed={Boolean(voice)}
+                aria-label="Falar com o Orbit"
+                title={voice ? "Desligar o microfone" : "Falar com o Orbit"}
+              >
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                  <rect x="9" y="3" width="6" height="11" rx="3" />
+                  <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" />
+                </svg>
+              </button>
+            )}
+            {working || speaking ? (
               <button key="stop" type="button" onClick={stop} disabled={status === "stopping"}>
                 Parar
               </button>
@@ -313,6 +412,17 @@ function extend(trail, { capability, ids }) {
   const last = trail.at(-1);
   if (last?.capability !== capability) return [...trail, { capability, ids }];
   return [...trail.slice(0, -1), { capability, ids: [...new Set([...last.ids, ...ids])] }];
+}
+
+function describeVoice(hearing, status, speaking) {
+  if (!hearing) return "a preparar a voz";
+  if (speaking) return "a falar: diz “Orbit, para” para me calar";
+  if (status === "thinking" || status === "stopping") return "";
+  if (hearing.speaking) return "estou a ouvir-te";
+  if (status === "confirming") {
+    return hearing.awake ? "diz “sim” ou “não”" : "diz “Orbit, sim” ou “Orbit, não”";
+  }
+  return hearing.awake ? "podes falar" : "à espera de “Hey Orbit”";
 }
 
 // What Orbit is doing, until it starts to write.

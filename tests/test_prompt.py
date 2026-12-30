@@ -5,6 +5,7 @@ import pytest
 from orbit.prompt import (
     NO_REMINDERS,
     ONLY_A_REMARK,
+    SPOKEN,
     build_reply_prompt,
     build_system_prompt,
 )
@@ -38,8 +39,14 @@ def test_reply_prompt_has_the_days_and_what_was_done():
     assert prompt.endswith("Quanto é?")
 
 
+def test_only_a_spoken_answer_is_asked_to_be_short():
+    now = datetime(2026, 12, 27, 18, 5)
+    assert SPOKEN in build_reply_prompt("Que horas são?", [], [], now, aloud=True)
+    assert SPOKEN not in build_reply_prompt("Que horas são?", [], [], now)
+
+
 def test_reply_prompt_does_not_mention_missing_memories():
-    assert "About the user" not in build_reply_prompt("Olá", [], [], datetime(2026, 12, 27, 18, 5))
+    assert "the facts are right" not in build_reply_prompt("Olá", [], [], datetime(2026, 12, 27, 18, 5))
 
 
 @pytest.mark.parametrize("question, told", [
@@ -58,6 +65,7 @@ def test_only_a_request_for_a_reminder_mentions_them(question, told):
     ("Hoje está frio", [], True),
     ("Que dia é hoje?", [], False),
     ("Soma 2 e 2", ["2+2 = 4"], False),
+    ("Já está, apaga a tarefa", [], False),
 ])
 def test_a_message_that_asks_nothing_gets_a_short_reaction(question, results, told):
     prompt = build_reply_prompt(question, results, [], datetime(2026, 12, 27, 18, 5))

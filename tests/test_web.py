@@ -1,3 +1,4 @@
+import base64
 import http.client
 import json
 import queue
@@ -10,7 +11,7 @@ import httpx
 import pytest
 
 import web
-from orbit import config, db, news
+from orbit import config, db, news, voice
 
 
 CARD = {"label": "Memória guardada", "text": "Gosta de chá"}
@@ -71,7 +72,7 @@ def test_listens_only_on_this_computer(site):
 
 
 def test_serves_the_page_and_nothing_else(site):
-    for path in ("/", "/app.js", "/style.css"):
+    for path in ("/", "/app.js", "/style.css", "/microphone.js"):
         response, content = site.request("GET", path)
         assert response.status == 200 and content
         assert "default-src 'self'" in response.getheader("Content-Security-Policy")
@@ -485,3 +486,104 @@ def test_the_models_are_loaded_when_somebody_arrives(site, monkeypatch):
     monkeypatch.setattr(web.meaning, "load", off)
     assert site.post("/api/wake", {}) == (200, {})
     assert [loaded.get(timeout=5), loaded.get(timeout=5)] == ["answers", "search"]
+
+
+@pytest.fixture
+def heard(monkeypatch):
+    """A voice with fake models. Return what the listener was given."""
+    given = []
+
+    class Listener:
+        def __init__(self, *args):
+            pass
+
+        def add(self, samples, busy):
+            given.append((list(samples), busy))
+            return {"text": "Olá"}
+
+    monkeypatch.setattr(voice, "available", lambda: True)
+    monkeypatch.setattr(voice, "load", lambda: None)
+    monkeypatch.setattr(voice, "Detector", lambda: None)
+    monkeypatch.setattr(voice, "say", lambda text: text.encode())
+    monkeypatch.setattr(web.listen, "Listener", Listener)
+    return given
+
+
+def test_the_sound_reaches_the_listener(site, heard):
+    page = site.post("/api/voice/start", {})[1]["id"]
+    audio = base64.b64encode(voice.to_bytes([0, 0.5])).decode()
+    body = {"id": page, "audio": audio, "busy": True}
+    assert site.post("/api/voice/hear", body) == (200, {"text": "Olá"})
+    [(samples, busy)] = heard
+    assert samples == pytest.approx([0, 0.5], abs=0.001) and busy is True
+
+
+def test_only_the_last_page_with_the_voice_on_is_heard(site, heard):
+    assert site.post("/api/voice/hear", {"id": None, "audio": ""})[0] == 409
+    first = site.post("/api/voice/start", {})[1]["id"]
+    site.post("/api/voice/start", {})
+    status, answer = site.post("/api/voice/hear", {"id": first, "audio": ""})
+    assert status == 409 and "noutra página" in answer["error"]
+    assert heard == []
+
+
+@pytest.mark.parametrize("path, body", [
+    ("hear", {"audio": None}),
+    ("hear", {"audio": "não"}),
+    ("hear", {"audio": base64.b64encode(b"odd").decode()}),
+    ("say", {}),
+    ("say", {"text": " "}),
+    ("say", {"text": "a" * (web.MAX_SAID + 1)}),
+])
+def test_invalid_voice_requests(site, heard, path, body):
+    assert site.post(f"/api/voice/{path}", body)[0] == 400
+
+
+def test_text_is_spoken(site, heard):
+    response, content = site.request("POST", "/api/voice/say", {"text": "Olá"})
+    assert (response.status, response.getheader("Content-Type"), content) == (200, "audio/wav", "Olá".encode())
+
+
+def test_without_its_models_there_is_no_voice(site):
+    assert json.loads(site.request("GET", "/api/state")[1])["voice"] is False
+    for path in ("start", "hear", "say"):
+        assert site.post(f"/api/voice/{path}", {"text": "Olá"})[0] == 404
+
+
+@pytest.mark.parametrize("path", ["start", "hear", "say"])
+def test_other_sites_cannot_use_the_microphone_or_the_voice(site, heard, path):
+    response, _ = site.request("POST", f"/api/voice/{path}", {"text": "Olá"}, Origin="http://evil.example")
+    assert response.status == 403
+
+
+def test_a_spoken_answer_comes_in_sentences(site):
+    def answer(client, conn, text, page):
+        for piece in ("Olá. Est", "ás bom? Eu ", "também."):
+            page.show_text(piece)
+        page.confirm("Apagar?")
+        page.show_text("Já está")
+        return "fim"
+
+    site.script(answer)
+    events = site.events("/api/messages", {"text": "olá", "aloud": True})[1]
+    said = [event["say"] for event in events if "say" in event]
+    assert said == ["Olá.", "Estás bom?", "Eu também.", "Apagar?\nSim ou não?"]
+    body = {"id": events[-1]["confirm"]["id"], "accepted": True}
+    assert {"say": "Já está"} in site.events("/api/confirm", body)[1]
+
+
+def test_a_written_question_is_not_spoken(site):
+    site.script(lambda client, conn, text, page: page.show_text("Olá. ") or "Olá.")
+    events = site.events("/api/messages", {"text": "olá"})[1]
+    assert not any("say" in event for event in events)
+
+
+def test_nothing_is_spoken_after_stopping(site):
+    def answer(client, conn, text, page):
+        page.session.stop()
+        page.show_text("Olá. Adeus.")
+        return "Parei."
+
+    site.script(answer)
+    events = site.events("/api/messages", {"text": "olá", "aloud": True})[1]
+    assert not any("say" in event for event in events)
