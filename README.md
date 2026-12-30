@@ -9,7 +9,7 @@ computer. Only the weather, web search and news, all off by default, go outside.
 - Chats in European Portuguese, in the browser or the terminal. Answers appear as they are written
   and can be stopped.
 - Draws what it keeps: each point is a memory, an article or an old conversation, and each spark is one of its
-  words. The ones it uses to answer light up.
+  words. It sleeps until you call it or write, and then the ones it uses to answer light up.
 - Remembers facts you ask it to remember, and forgets them when you ask. On the web page, it also asks
   if it should remember something lasting you mention. It never saves it without your yes.
   When a new fact contradicts an old one, it asks if it should replace it.
@@ -65,12 +65,13 @@ Web search uses [SearXNG](https://docs.searxng.org) in Docker, on your computer.
 python infra/voice.py
 ```
 
-This downloads the models once: about 550 MB, and 720 MB on the disk. Restart Orbit and press the microphone on the page.
-Use Edge or Chrome. The browser asks for the microphone the first time.
+This downloads the models once: about 550 MB, and 720 MB on the disk. Restart Orbit and press the microphone on
+the page. Use Edge or Chrome. The browser asks for the microphone the first time.
 
 - Say "Hey Orbit" and your question, together or after the sound. Then go on talking without the name.
   After 10 seconds of silence Orbit waits for its name again.
-- "Orbit, para" stops an answer. While Orbit speaks, only its name interrupts it.
+- "Ok, obrigado", "é tudo" or "até logo" ends the conversation at once, with a short sound.
+- "Orbit, para" stops an answer. While Orbit speaks, only its name or a goodbye interrupts it.
 - When Orbit asks something, such as before deleting, answer "sim" or "não".
 - What is said before the name is turned into text on your computer, only to look for the name, and thrown away.
 

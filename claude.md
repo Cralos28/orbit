@@ -25,6 +25,8 @@ Orbit is drawn as an irregular sphere, and nothing in it is decoration: each poi
 exchange or a tool that saves nothing, each spark around it is one of its words, and each thread is a link. The
 hidden conversations are points without their text. Only the points used in the current or last request light up,
 joined in the order the code used them. Names appear only under the mouse. It opens while Orbit writes.
+Until somebody calls it or writes, it sleeps: small dark points, no links. It wakes from the centre outwards, and falls
+asleep when it stops listening or, without the microphone, 10 seconds after the answer.
 
 The whole model goes to the graphics card (`FULL_GPU` in `.env`), because Ollama alone left half of it in the
 processor. If it does not fit, Ollama decides again. The page asks for it to be loaded when it opens or gets the
@@ -65,8 +67,9 @@ the words searched for and the sources. After a search the model can only reply:
 
 Orbit has a voice if its models are in `data/voice`; `infra/voice.py` downloads them. A button on the page turns on the
 microphone. Everything runs on the processor, with `sherpa-onnx`: Silero finds the phrases, Parakeet turns them into
-text and Piper speaks. The conversation starts with "Hey Orbit" and goes on without it until 10 seconds of silence. While
-Orbit works or speaks, only a phrase that starts with its name counts, because it may hear itself. What is not for Orbit is
+text and Piper speaks. The conversation starts with "Hey Orbit" and goes on without it until 10 seconds of silence, or
+a goodbye such as "ok, obrigado", found by the code. While Orbit works or speaks, only a goodbye or a phrase that starts
+with its name counts, because it may hear itself. What is not for Orbit is
 thrown away by the code, before the model. A spoken question gets a short spoken answer, one sentence at a time, and
 confirmations accept only a clear "sim" or "não". The terminal has no voice.
 
@@ -237,13 +240,16 @@ on their servers; and automations that act without confirmation. The ideas worth
 **v3**, in this order. Carlos wants the voice first and the house last:
 
 1. ~~**Voice** in European Portuguese, activated by "Hey Orbit". The conversation goes on without repeating the name, and
-   Orbit stops listening to it after a silence.~~ (done, but not yet tried with Carlos' own voice)
+   Orbit stops listening to it after a silence.~~ (done, and tried by Carlos)
    The name was found in 94 of 105 samples with noise, spoken by seven computer voices, and never in recordings of 80
    real people talking about other things. Parakeet missed about 1 word in 6 in such recordings, Whisper turbo 1 in 4
    and took 8 times longer. Orbit starts to speak about 3 seconds after the end of a question.
    What did not work: a model made only to find the name (English, 0 with Portuguese voices), hearing the name without
    telling the model to expect it (about 66%), and `sherpa-onnx` 2.0, which cannot use the Piper voices.
    The model guesses the language and heard "see" in "sim", so a Portuguese sentence of Orbit's goes before each phrase.
+   The browser removes the noise, and after a perfect silence the detector missed 26 of 96 short phrases. With a faint
+   hiss added only for it, it found all of them.
+   The echo canceller of the browser may erase what is said over the first answer after the microphone is turned on.
    The prompt now separates facts about the user from what the model knows about the world: before, it refused to tell
    the history of Portugal.
 2. **Login and profiles**: Carlos controls everything, his brother only his own room. Permissions

@@ -92,14 +92,18 @@ class Session:
 
     def start_voice(self):
         """Start to listen for one page. Another one that was listening is left out."""
+        # The turn is taken before the slow part, so the last page to ask is the one that stays.
+        listening_id = secrets.token_hex(16)
+        self._listening = (listening_id, None)
         voice.load()
         listener = listen.Listener(voice.Detector(), voice.hear, voice.RATE)
-        self._listening = (secrets.token_hex(16), listener)
-        return {"id": self._listening[0]}
+        if self._listening[0] == listening_id:
+            self._listening = (listening_id, listener)
+        return {"id": listening_id}
 
     def hear(self, listening_id, sound, busy):
         current, listener = self._listening
-        if current is None or current != listening_id:
+        if listener is None or current != listening_id:
             raise NotListening
         return listener.add(voice.from_bytes(sound), busy)
 
@@ -382,7 +386,8 @@ class Handler(BaseHTTPRequestHandler):
                 409, {"error": "Ainda estou a tratar do pedido anterior. Tenta daqui a pouco."}
             )
         except NotListening:
-            return self._send_json(409, {"error": "A voz foi ligada noutra página."})
+            problem = "A voz foi ligada noutra página, ou o Orbit reiniciou. Liga outra vez o microfone."
+            return self._send_json(409, {"error": problem})
         except Expired:
             return self._send_json(
                 409, {"error": "Esta confirmação já não é válida. Nada mais foi apagado."}

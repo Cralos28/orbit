@@ -5,6 +5,7 @@ the rest works in the same way.
 """
 
 import io
+import random
 import sys
 import threading
 import wave
@@ -19,6 +20,9 @@ LISTENER = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
 DETECTOR = "silero_vad.onnx"
 THREADS = 4
 PAUSE = 0.7  # Seconds of silence that end a phrase.
+# The browser removes the noise, and after a perfect silence the detector missed 1 in 4 short phrases.
+# With a hiss that nobody would hear, it found all 96 of a test. Only the detector gets it.
+HISS = 0.004
 BEFORE = 0.4  # Seconds kept from before a phrase: "hey" is said softly, and was cut.
 SHORTEST = 0.03  # Seconds. With more, a quick "sim" was missed.
 LONGEST = 25  # Seconds of a phrase.
@@ -128,7 +132,7 @@ class Detector:
         if extra > 0:
             del self._recent[:extra]
             self._dropped += extra
-        self._detector.accept_waveform(samples)
+        self._detector.accept_waveform([sample + random.uniform(-HISS, HISS) for sample in samples])
 
     @property
     def speaking(self):

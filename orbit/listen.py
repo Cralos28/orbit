@@ -30,6 +30,21 @@ YES = re.compile(
 )
 NO = re.compile(r"no|nao( \w+){0,3}|cancela|deixa estar|esquece")
 
+# "Ok, obrigado", "é tudo", "até logo": the conversation is over. The first words may be anything short, but
+# "como se diz obrigado" is a question.
+GOODBYE = re.compile(
+    r"(\w+ ){0,2}?(muito )?(o?brigad[oa]|e tudo|era so isso|e so isso|adeus|ate (logo|ja|amanha|depois))"
+    r"( orbit| por tudo| pela ajuda| (por|para) \w+| por agora| e tudo| adeus| ate (logo|ja|amanha|depois))*"
+    r"|(\w+ )?(nao preciso de mais nada|(podes |vai )?(desligar|desliga|desliga te|dormir|descansar|dorme|descansa))"
+)
+A_QUESTION = re.compile(r"\b(como|que|quem|qual|quando|porque|diz|dizer|significa)\b")
+
+
+def is_goodbye(text):
+    """Tell whether the whole phrase only ends the conversation."""
+    said = _words(text)
+    return bool(GOODBYE.fullmatch(said)) and not A_QUESTION.search(said)
+
 
 def after_name(text):
     """Return what was said after Orbit's name, or None if the phrase does not start with it."""
@@ -43,10 +58,14 @@ def after_name(text):
 
 def yes_or_no(text):
     """Return True or False for a clear answer, and None for anything else."""
-    said = " ".join(re.findall(r"\w+", _plain(text)))
+    said = _words(text)
     if NO.fullmatch(said):
         return False
     return True if YES.fullmatch(said) else None
+
+
+def _words(text):
+    return " ".join(re.findall(r"\w+", _plain(text)))
 
 
 def _plain(text):
@@ -64,6 +83,7 @@ class Listener:
         self._clock = clock
         self._lock = threading.Lock()
         self._over_orbit = False  # The current phrase was said while Orbit was working or speaking.
+        self._ended = False  # The user ended the conversation, and the page is still stopping Orbit.
         self._until = clock() + CONVERSATION  # Whoever turns on the voice is about to speak.
 
     def add(self, samples, busy):
@@ -73,7 +93,8 @@ class Listener:
         and `answer` a clear yes or no. `awake` and `speaking` are for the page to show.
         """
         with self._lock:
-            awake = busy or self._clock() < self._until
+            self._ended = self._ended and busy
+            awake = (busy and not self._ended) or self._clock() < self._until
             self._detector.add(samples)
             speaking = self._detector.speaking
             self._over_orbit = self._over_orbit or (busy and speaking)
@@ -89,6 +110,7 @@ class Listener:
                 self._over_orbit = False
             if heard["stop"]:
                 self._until = 0
+                self._ended = True
             elif awake and (busy or speaking or heard["called"] or heard["text"]):
                 self._until = self._clock() + CONVERSATION
             return {**heard, "awake": awake, "speaking": speaking and awake}
@@ -105,15 +127,16 @@ class Listener:
                 text = self._hear(phrase, primed=False)
                 if len(text.split()) == 1 and yes_or_no(text) is None:
                     return None
-            elif rest is None:
+            elif rest is None and not (over_orbit and len(phrase) <= self._start and is_goodbye(text)):
                 return None
         called = rest is not None
         text = (rest if called else text).strip()
         text = text[:1].upper() + text[1:]
         if not text and not called:
             return None
+        ends = is_goodbye(text)
         # Short words are often misheard. Whoever says the name and one word over Orbit wants silence.
-        stop = "".join(re.findall(r"\w", _plain(text))) in STOP or (over_orbit and len(text.split()) == 1)
+        stop = ends or _words(text).replace(" ", "") in STOP or (over_orbit and len(text.split()) == 1)
         return {
             "text": None if stop else text or None,
             "called": called,
@@ -122,14 +145,14 @@ class Listener:
         }
 
     def _called(self, phrase):
-        """Look for the name at the start of a phrase. Return the text, and what follows the name."""
+        """Look for the name at the start of a phrase. Return the text, and what follows the name or None."""
         start = phrase[: self._start]
         whole = self._hear(start)
         if after_name(whole) is None:
             # Each way of hearing finds some names that the other misses.
             other = self._hear(start, primed=False)
             if after_name(other) is None:
-                return "", None
+                return whole, None
             return other, after_name(other if len(phrase) <= self._start else self._hear(phrase, primed=False))
         if len(phrase) > self._start:
             whole = self._hear(phrase)

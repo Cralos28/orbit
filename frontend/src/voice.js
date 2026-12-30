@@ -30,6 +30,7 @@ export default class Voice {
       this.microphone = await navigator.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
+      if (!this.on) return this.close(); // Turned off before the browser gave the microphone.
       const { id, error } = await request("/api/voice/start", {});
       if (error) return this.end(error);
       if (!this.on) return this.close(); // Turned off while it was starting.
@@ -119,10 +120,11 @@ export default class Voice {
     this.setSpeaking(false);
   }
 
-  // Two short notes: Orbit heard its name. A word could be heard by the microphone as an answer.
-  chime() {
+  // Two short notes, going up when Orbit heard its name and down when the conversation ends. The microphone
+  // could take a word for an answer.
+  chime(notes = [660, 880]) {
     const { currentTime, destination } = this.player;
-    [660, 880].forEach((frequency, index) => {
+    notes.forEach((frequency, index) => {
       const note = this.player.createOscillator();
       const volume = this.player.createGain();
       const start = currentTime + index * 0.11;

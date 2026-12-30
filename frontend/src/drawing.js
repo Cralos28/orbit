@@ -1,9 +1,12 @@
 // Draws Orbit on a canvas: what is saved, and nothing else. Each bright point is a memory, an article,
 // a conversation or a tool. Each spark around it is one of its words, and each thread is a real link.
 // Linked points pull each other together, which makes the shape irregular. The points in use light up,
-// and the name of a point appears under the mouse.
+// and the name of a point appears under the mouse. Until somebody calls Orbit it sleeps: small dark points, no links.
 
 const FRAME = 1000 / 60; // Fast screens do not need more, and the computer stays free for the model.
+const ASLEEP = 0.015; // How fast it turns while it sleeps.
+const WAKING = 1.1; // Seconds to wake up, from the centre to the outside.
+const SLEEPING = 1.8; // Seconds to fall asleep.
 const SPEED = { idle: 0.1, thinking: 0.45, stopping: 0.2, confirming: 0.05, loading: 0.1 };
 const TILT = 0.3;
 const SLIDE = 0.7; // How fast Orbit goes to another place.
@@ -15,6 +18,8 @@ const FULL = Math.PI * 2;
 
 // Move a value towards another a little at a time, so that nothing changes suddenly.
 const ease = (from, to, seconds) => from + (to - from) * (1 - Math.exp(-5 * seconds));
+
+const clamp = (value) => Math.max(0, Math.min(1, value));
 
 // The same random numbers each time, so that the picture does not change between visits.
 function dice(seed) {
@@ -42,7 +47,9 @@ export default class Drawing {
     this.status = "loading";
     this.turn = 0;
     this.time = 0;
-    this.speed = SPEED.idle;
+    this.speed = ASLEEP;
+    this.awake = false; // Somebody called Orbit.
+    this.wake = 0; // From 0, asleep, to 1, awake. Each point wakes when this reaches it.
     this.effort = 0; // From 0, at rest, to 1, working.
     this.burst = 0; // From 0 to 1. It opens while Orbit speaks.
     this.focus = 0; // From 0, no path, to 1, the path stands out.
@@ -179,6 +186,7 @@ export default class Drawing {
     if (this.still.matches) {
       this.arrive();
       [this.effort, this.focus, this.reached] = [Number(this.working), Math.min(steps, 1), steps];
+      this.wake = Number(this.awake);
       for (const { body } of this.points) body.shown = 1;
       return;
     }
@@ -186,7 +194,8 @@ export default class Drawing {
     this.across = ease(this.across, x, seconds * SLIDE);
     this.middle = ease(this.middle, y, seconds * SLIDE);
     this.radius = ease(this.radius, radius, seconds * SLIDE);
-    this.speed = ease(this.speed, SPEED[this.status], seconds);
+    this.wake = clamp(this.wake + (this.awake ? seconds / WAKING : -seconds / SLEEPING));
+    this.speed = ease(this.speed, this.awake ? SPEED[this.status] : ASLEEP, seconds);
     this.effort = ease(this.effort, Number(this.working), seconds);
     this.burst = ease(this.burst, 0, seconds * 0.7);
     this.focus = ease(this.focus, Math.min(steps, 1), seconds);
@@ -211,8 +220,10 @@ export default class Drawing {
     this.drawHaze(centre, points);
     this.drawLinks(points, bends);
     this.drawSparks(centre, points, sparks);
-    this.cloud(centre.x, centre.y, this.radius * 0.2, 0.4 + 0.3 * this.effort + 0.3 * this.burst);
-    this.dot(centre.x, centre.y, 2 + 1.5 * this.effort, this.colours.text, 0.9);
+    // The centre wakes first, and never goes out completely.
+    const heart = clamp(this.wake * 4);
+    this.cloud(centre.x, centre.y, this.radius * 0.2, 0.15 + 0.25 * heart + 0.3 * this.effort + 0.3 * this.burst);
+    this.dot(centre.x, centre.y, 1.5 + 0.5 * heart + 1.5 * this.effort, this.colours.text, 0.45 + 0.45 * heart);
     this.drawTrail(centre, points);
     this.drawPoints(points);
     pen.globalAlpha = 1;
@@ -244,12 +255,18 @@ export default class Drawing {
       );
     });
     const open = 1 + 0.16 * this.effort + 0.75 * this.burst;
+    // How awake each point is: the ones near the centre wake first.
+    const woken = this.points.map(({ body: { x, y, z } }) => clamp(this.wake * 3.2 - Math.hypot(x, y, z) * 2.2));
     const sparks = this.sparks.map(({ owner, x, y, z, seed }) => {
       const p = placed[owner];
-      const wide = open + 0.09 * Math.sin(time * 1.3 + seed);
+      const wide = (open + 0.09 * Math.sin(time * 1.3 + seed)) * woken[owner];
       return see(p.x + x * wide, p.y + y * wide, p.z + z * wide);
     });
-    const points = this.points.map((point, i) => ({ ...point, ...see(placed[i].x, placed[i].y, placed[i].z) }));
+    const points = this.points.map((point, i) => ({
+      ...point,
+      ...see(placed[i].x, placed[i].y, placed[i].z),
+      woken: woken[i],
+    }));
     return { points, bends, sparks };
   }
 
@@ -268,8 +285,8 @@ export default class Drawing {
 
   drawHaze(centre, points) {
     const { radius, effort, burst } = this;
-    this.cloud(centre.x, centre.y, radius * 1.35, 0.2 + 0.1 * effort + 0.12 * burst);
-    for (const { x, y, body } of points) this.cloud(x, y, radius * 0.2, 0.09 * body.shown);
+    this.cloud(centre.x, centre.y, radius * 1.35, 0.06 + 0.14 * this.wake + 0.1 * effort + 0.12 * burst);
+    for (const { x, y, body, woken } of points) this.cloud(x, y, radius * 0.2, 0.09 * body.shown * woken);
   }
 
   drawLinks(points, bends) {
@@ -277,13 +294,21 @@ export default class Drawing {
     const quiet = 1 - 0.3 * this.focus; // The links fade, so that the path stands out.
     pen.strokeStyle = colours.text;
     this.links.forEach(([a, b], n) => {
-      const [p, q, bend] = [points[a], points[b], bends[n]];
+      // Each link grows from the point that woke first.
+      const [p, q] = points[a].woken < points[b].woken ? [points[b], points[a]] : [points[a], points[b]];
+      const bend = bends[n];
+      const grown = q.woken;
+      if (!grown) return;
       const near = (p.near + q.near) / 2;
       pen.globalAlpha = (0.12 + 0.4 * near) * quiet * Math.min(p.body.shown, q.body.shown);
       pen.lineWidth = 0.5 + 0.5 * near;
       pen.beginPath();
       pen.moveTo(p.x, p.y);
-      pen.quadraticCurveTo(2 * bend.x - (p.x + q.x) / 2, 2 * bend.y - (p.y + q.y) / 2, q.x, q.y);
+      const [x, y] = [2 * bend.x - (p.x + q.x) / 2, 2 * bend.y - (p.y + q.y) / 2];
+      const cut = (from, middle, to) =>
+        from * (1 - grown) ** 2 + 2 * middle * grown * (1 - grown) + to * grown ** 2;
+      const turn = [p.x + (x - p.x) * grown, p.y + (y - p.y) * grown];
+      pen.quadraticCurveTo(...turn, cut(p.x, x, q.x), cut(p.y, y, q.y));
       pen.stroke();
     });
   }
@@ -295,7 +320,7 @@ export default class Drawing {
     const groups = Array.from({ length: LIT + 1 }, () => ({ threads: new Path2D(), sparks: new Path2D() }));
     this.sparks.forEach(({ owner, long, thread }, n) => {
       const [spark, point] = [seen[n], points[owner]];
-      if (point.body.shown < 0.15) return;
+      if (point.body.shown < 0.15 || point.woken < 0.05) return;
       // Sparks may go beyond the front and the back.
       const depth = Math.max(0, Math.min(LIT - 1, Math.floor(spark.near * LIT)));
       const group = groups[this.lit.has(point.key) ? LIT : depth];
@@ -303,7 +328,7 @@ export default class Drawing {
         group.threads.moveTo(point.x, point.y);
         group.threads.lineTo(spark.x, spark.y);
       }
-      const length = (0.012 + 0.03 * long * (1 + 0.8 * burst)) * (0.6 + 0.6 * spark.near);
+      const length = point.woken * (0.012 + 0.03 * long * (1 + 0.8 * burst)) * (0.6 + 0.6 * spark.near);
       group.sparks.moveTo(spark.x, spark.y);
       group.sparks.lineTo(spark.x + (spark.x - centre.x) * length, spark.y + (spark.y - centre.y) * length);
     });
@@ -323,7 +348,7 @@ export default class Drawing {
   // The path of the request: it grows from the centre, through the points used in each step.
   drawTrail(centre, points) {
     const used = this.path.map((key) => points.find((p) => p.key === key));
-    if (!used.length) return;
+    if (!used.length || !this.wake) return;
     const { pen, colours } = this;
     const stops = [centre, ...used];
     const path = cutPath(stops, this.reached);
@@ -333,13 +358,13 @@ export default class Drawing {
       [colours.text, 0.95, 1.6],
     ]) {
       pen.strokeStyle = colour;
-      pen.globalAlpha = alpha;
+      pen.globalAlpha = alpha * this.wake;
       pen.lineWidth = wide;
       pen.beginPath();
       path.forEach((p, i) => (i ? pen.lineTo(p.x, p.y) : pen.moveTo(p.x, p.y)));
       pen.stroke();
     }
-    this.dot(centre.x, centre.y, 4, colours.text, 1);
+    this.dot(centre.x, centre.y, 4, colours.text, this.wake);
     // While there is work, a light keeps running along the path. It fades in and out at the ends.
     const { x, y } = cutPath(stops, this.signal).at(-1);
     const ends = this.reached < used.length ? 1 : Math.min(1, 4 * this.signal, 4 * (used.length - this.signal));
@@ -354,9 +379,10 @@ export default class Drawing {
     let closest = null;
     for (const p of points) {
       const lit = this.lit.has(p.key) && !waiting.includes(p.key);
-      const size = p.body.size * (0.75 + 0.5 * p.near) * p.body.shown;
-      if (lit) this.cloud(p.x, p.y, 30, 0.9);
-      this.dot(p.x, p.y, lit ? size + 1.5 : size, colours.text, lit ? 1 : 0.6 + 0.4 * p.near);
+      const size = p.body.size * (0.75 + 0.5 * p.near) * p.body.shown * (0.7 + 0.3 * p.woken);
+      if (lit) this.cloud(p.x, p.y, 30, 0.9 * p.woken);
+      const bright = lit ? 1 : 0.6 + 0.4 * p.near;
+      this.dot(p.x, p.y, lit ? size + 1.5 * p.woken : size, colours.text, bright * (0.35 + 0.65 * p.woken));
       const away = pointer ? Math.hypot(p.x - pointer.x, p.y - pointer.y) : Infinity;
       if (away < 16 && (!closest || away < closest.away)) closest = { ...p, away };
     }

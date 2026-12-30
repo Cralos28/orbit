@@ -1,6 +1,6 @@
 import pytest
 
-from orbit.listen import CONVERSATION, Listener, after_name, yes_or_no
+from orbit.listen import CONVERSATION, Listener, after_name, is_goodbye, yes_or_no
 
 QUIET = {"text": None, "called": False, "stop": False, "answer": None}
 
@@ -40,6 +40,26 @@ def test_the_name_must_come_first(heard, rest):
 ])
 def test_only_a_clear_answer_counts(said, answer):
     assert yes_or_no(said) is answer
+
+
+@pytest.mark.parametrize("said, over", [
+    ("Ok, obrigado!", True),
+    ("Obrigada.", True),
+    ("Está bem, muito obrigado.", True),
+    ("Não, obrigado.", True),
+    ("Obrigado, Orbit, até logo.", True),
+    ("Pronto, é tudo.", True),
+    ("Não preciso de mais nada.", True),
+    ("Podes desligar.", True),
+    ("Ok.", False),
+    ("Como se diz obrigado?", False),
+    ("O que é tudo?", False),
+    ("Obrigado, e amanhã?", False),
+    ("Desliga a luz.", False),
+    ("Quanto é tudo junto?", False),
+])
+def test_thanks_and_goodbyes_end_the_conversation(said, over):
+    assert is_goodbye(said) is over
 
 
 class Room:
@@ -118,6 +138,20 @@ def test_one_word_over_orbit_is_a_misheard_stop(room):
 def test_the_other_way_of_hearing_is_used_when_the_first_hears_nothing(room, other, text):
     room.listener._hear = lambda sound, primed=True: "" if primed else other
     assert room.say("sound")[0]["text"] == text
+
+
+def test_a_goodbye_needs_no_name(room):
+    assert room.say("Ok, obrigado!")[0]["stop"] is True
+    assert room.say("Que horas são?") == (QUIET, False)
+    assert room.say("Obrigado.") == (QUIET, False)
+
+
+def test_a_goodbye_over_orbit_also_ends_the_conversation(room):
+    assert room.say("Ok, obrigado!", busy=True)[0]["stop"] is True
+    # The page takes a moment to stop Orbit.
+    assert room.say(busy=True) == (QUIET, False)
+    assert room.say("Que horas são?") == (QUIET, False)
+    assert room.say("Hey Orbit, que horas são?")[0]["text"] == "Que horas são?"
 
 
 def test_an_answer_is_told_apart(room):

@@ -527,6 +527,20 @@ def test_only_the_last_page_with_the_voice_on_is_heard(site, heard):
     assert heard == []
 
 
+def test_a_slow_start_does_not_take_the_place_of_a_newer_one(site, heard, monkeypatch):
+    newer = []
+
+    def load():
+        if not newer:
+            newer.append(None)
+            newer[0] = site.session.start_voice()["id"]
+
+    monkeypatch.setattr(voice, "load", load)
+    older = site.session.start_voice()["id"]
+    assert site.post("/api/voice/hear", {"id": newer[0], "audio": ""})[0] == 200
+    assert site.post("/api/voice/hear", {"id": older, "audio": ""})[0] == 409
+
+
 @pytest.mark.parametrize("path, body", [
     ("hear", {"audio": None}),
     ("hear", {"audio": "não"}),

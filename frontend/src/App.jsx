@@ -10,6 +10,7 @@ import Voice from "./voice.js";
 const HEALTH_INTERVAL = 30_000;
 const BRIEF_INTERVAL = 2_000;
 const BRIEF_HOUR = 6; // The summary of the day is not shown before this.
+const REST = 10_000; // Without the microphone, Orbit falls asleep this long after the last answer.
 const LEFT_OPEN = 60_000; // After this, somebody may not be looking at the page.
 const EMPTY = {
   hello: "",
@@ -57,6 +58,7 @@ export default function App() {
   const [voice, setVoice] = useState(null); // The microphone and the voice, while they are on.
   const [hearing, setHearing] = useState(null); // What the server hears, or null until it is ready.
   const [speaking, setSpeaking] = useState(false); // Orbit is speaking.
+  const [awake, setAwake] = useState(false); // Orbit sleeps until somebody calls it or writes.
   const [voiceProblem, setVoiceProblem] = useState(null);
   const aloud = useRef(false); // The last request was spoken, so the answer is too.
   const waiting = useRef(null); // What was asked while Orbit was still stopping.
@@ -145,6 +147,15 @@ export default function App() {
   useEffect(() => {
     if (brief.news.length) loadState();
   }, [brief.news.length, loadState]);
+
+  const listening = Boolean(hearing);
+  const active =
+    Boolean(summary || speaking || text || hearing?.awake) || (status !== "idle" && status !== "loading");
+  useEffect(() => {
+    if (active) return setAwake(true);
+    const timer = setTimeout(() => setAwake(false), listening ? 0 : REST);
+    return () => clearTimeout(timer);
+  }, [active, listening]);
 
   async function rate(id, interesting) {
     const result = await request("/api/news", { id, interesting });
@@ -252,6 +263,8 @@ export default function App() {
       current?.awake === awake && current.speaking === speaking ? current : { awake, speaking }
     );
     if ((!text && !called && !quiet) || status === "loading") return;
+    // "Obrigado", said to somebody else, must not stop the answer to a written question.
+    if (quiet && !called && status === "thinking" && !aloud.current) return;
     if (summary) setSummary(null);
     if (confirmation) {
       if (answer !== null || quiet) answerConfirmation(answer === true);
@@ -260,7 +273,11 @@ export default function App() {
       return;
     }
     stop();
-    if (quiet) return;
+    if (quiet) {
+      if (suggestion && answer !== null) answerSuggestion(answer);
+      else voice.chime([660, 440]);
+      return;
+    }
     if (!text) voice.chime();
     else if (suggestion && answer !== null) answerSuggestion(answer);
     else if (status === "idle") ask(text, true);
@@ -303,6 +320,7 @@ export default function App() {
         network={saved.network}
         trail={summary ? summaryTrail : turn.trail}
         status={summary && summaryTrail.length ? "thinking" : status}
+        awake={awake}
         written={turn.answer.length}
         theme={theme}
         enabled={saved.capabilities}
