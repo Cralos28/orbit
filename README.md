@@ -75,7 +75,8 @@ the page. Use Edge or Chrome. The browser asks for the microphone the first time
 - When Orbit asks something, such as before deleting, answer "sim" or "não".
 - What is said before the name is turned into text on your computer, only to look for the name, and thrown away.
 
-The voice uses the processor and up to 2 GB of memory, and very little while it waits. Change it with `VOICE` in `.env`.
+The voice uses the processor and up to 2 GB of memory, and very little while it waits. Change it with `VOICE` in `.env`,
+and how much it sounds like a machine with `VOICE_ROBOT`, from 0 (a person) to 1. Restart Orbit after changing them.
 Speech is recognised by [Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (CC BY 4.0) and spoken by
 [Piper](https://github.com/OHF-Voice/piper1-gpl) voices, through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx).
 The voices Dii and Miro are for non-commercial use only (CC BY-NC 4.0 family); `pt_PT-tugao-medium` is free of

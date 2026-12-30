@@ -2,6 +2,7 @@ from datetime import datetime
 
 import pytest
 
+from orbit import config
 from orbit.prompt import (
     NO_REMINDERS,
     ONLY_A_REMARK,
@@ -45,6 +46,23 @@ def test_only_a_spoken_answer_is_asked_to_be_short():
     assert SPOKEN not in build_reply_prompt("Que horas são?", [], [], now)
 
 
+@pytest.mark.parametrize("question, danger", [
+    ("Estou com dores no peito", True),
+    ("O meu pai não consegue respirar", True),
+    ("O meu gato está doente", False),
+    ("Dói-me a cabeça", False),
+])
+def test_only_danger_brings_the_emergency_number(question, danger):
+    assert ("112" in build_reply_prompt(question, [], [], datetime(2026, 12, 27, 18, 5))) is danger
+
+
+def test_the_manner_uses_the_name_of_the_user(monkeypatch):
+    now = datetime(2026, 12, 27, 18, 5)
+    assert 'the user by "tu"' in build_reply_prompt("Hoje está frio", [], [], now)
+    monkeypatch.setattr(config, "USER_NAME", "Rita")
+    assert 'the user, Rita, by "tu"' in build_reply_prompt("Hoje está frio", [], [], now)
+
+
 def test_reply_prompt_does_not_mention_missing_memories():
     assert "the facts are right" not in build_reply_prompt("Olá", [], [], datetime(2026, 12, 27, 18, 5))
 
@@ -70,3 +88,4 @@ def test_only_a_request_for_a_reminder_mentions_them(question, told):
 def test_a_message_that_asks_nothing_gets_a_short_reaction(question, results, told):
     prompt = build_reply_prompt(question, results, [], datetime(2026, 12, 27, 18, 5))
     assert (ONLY_A_REMARK in prompt) is told
+    assert ("- amanhã: " in prompt) is not told

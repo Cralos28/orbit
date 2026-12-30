@@ -19,6 +19,7 @@ RATE = 16_000  # Of the sound that is heard, in samples per second.
 LISTENER = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
 DETECTOR = "silero_vad.onnx"
 THREADS = 4
+RINGING = 0.1  # Seconds that the robotic effect goes on after the last word.
 PAUSE = 0.7  # Seconds of silence that end a phrase.
 # The browser removes the noise, and after a perfect silence the detector missed 1 in 4 short phrases.
 # With a hiss that nobody would hear, it found all 96 of a test. Only the detector gets it.
@@ -80,6 +81,7 @@ def say(text):
     """Return the text spoken by Orbit, as the bytes of a WAV file."""
     load()
     samples, rate = _speak(speakable(text))
+    samples = robotic(samples, rate, config.VOICE_ROBOT)
     file = io.BytesIO()
     with wave.open(file, "wb") as sound:
         sound.setnchannels(1)
@@ -87,6 +89,21 @@ def say(text):
         sound.setframerate(rate)
         sound.writeframes(to_bytes(samples))
     return file.getvalue()
+
+
+def robotic(samples, rate, amount):
+    """Make the voice metallic: two copies of it a few thousandths of a second late, and a short ringing."""
+    if not amount:
+        return samples
+    near, far, ring = (int(seconds * rate) for seconds in (0.0045, 0.0098, 0.0065))
+    dry = [0.0] * far + list(samples) + [0.0] * int(RINGING * rate)
+    wet = [0.0] * len(dry)
+    for i in range(far, len(dry)):
+        copies = 0.7 * dry[i - near] + 0.5 * dry[i - far] + 0.55 * wet[i - ring]
+        wet[i] = dry[i] + amount * copies
+    # The copies make it louder, so it goes back to the volume it had.
+    volume = max(map(abs, samples), default=0) / (max(map(abs, wet)) or 1)
+    return array("f", [sample * volume for sample in wet[far:]])
 
 
 def to_bytes(samples):

@@ -4,7 +4,7 @@ import json
 import re
 from datetime import datetime
 
-from orbit import db, llm, tools
+from orbit import db, humour, llm, tools
 from orbit.context import build_history
 from orbit.prompt import build_reply_prompt, build_system_prompt
 
@@ -110,6 +110,7 @@ class Turn:
         self.messages = messages
         self.interface = interface
         self.results = []
+        self.used = set()  # Capabilities of the tools that ran.
         self.search_waited = False  # A search was already told to wait for the rest.
         self.said = []
         self.replying = False  # The model has started to write the answer.
@@ -175,6 +176,7 @@ class Turn:
             self.interface.show_use(capability, ids)
         result = tools.run(self.conn, name, arguments, self.interface.confirm)
         self.results.append(result)
+        self.used.add(capability)
         if result.startswith(tools.DELETED):
             # What was deleted is always stated by the code, not the model.
             self.say(f"{result}\n")
@@ -202,7 +204,11 @@ class Turn:
             self.replying = True
             self.say(piece)
         if not self.replying:
-            self.say(GAVE_UP)
+            return self.say(GAVE_UP)
+        recent = "\n".join(message["content"] for message in self.messages)
+        remark = humour.remark(self.question, self.used, self.results, recent)
+        if remark:
+            self.say(f" {remark}")
 
     def _chat(self, options, schema=None):
         """Yield the model's text as it is written. Leaving early makes Ollama stop too."""

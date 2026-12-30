@@ -73,6 +73,12 @@ with its name counts, because it may hear itself. What is not for Orbit is
 thrown away by the code, before the model. A spoken question gets a short spoken answer, one sentence at a time, and
 confirmations accept only a clear "sim" or "não". The terminal has no voice.
 
+The voice is Miro (`VOICE`), and the code makes it sound a little like a machine, with short echoes (`VOICE_ROBOT`).
+
+Orbit speaks like a formal old butler who treats the user by "tu", with a dry remark now and then: "O estendal fica para
+outro dia." The remarks are written by hand in `orbit/humour.py` and chosen by the code, from the forecast or from what the
+user tells. There are none about serious subjects, or when something else was done.
+
 Only if `NEWS_ENABLED=true` in `.env`, the first time the page opens each day, from 6:00, it shows the summary of the
 day: two news for each area (AI, software development, Salesforce).
 They come from RSS feeds and the model summarises them one at a time, in the background; the user's requests go
@@ -137,6 +143,7 @@ by name, because it mixed up their numbers.
 - `orbit/voice.py`: the models of the voice, from sound to text and from text to sound
 - `orbit/listen.py`: finds "Hey Orbit", and decides if a phrase is for Orbit, a stop, a yes or a no
 - `orbit/speech.py`: cuts the answer into sentences, and writes hours, dates and prices the way they are read
+- `orbit/humour.py`: the dry remarks, and when they fit
 - `orbit/weather.py`: forecasts. Only the place, its coordinates and the day are sent outside
 - `orbit/config.py`: settings read from `.env`
 - `orbit/context.py`: chooses the messages the model sees: the recent ones that fit in
@@ -250,6 +257,10 @@ on their servers; and automations that act without confirmation. The ideas worth
    The browser removes the noise, and after a perfect silence the detector missed 26 of 96 short phrases. With a faint
    hiss added only for it, it found all of them.
    The echo canceller of the browser may erase what is said over the first answer after the microphone is turned on.
+   Carlos chose the voice Miro and the formal manner on 2026-12-30. The model does not write the jokes: it told thanks that
+   "a neve já começa a acumular-se no chão", and put false facts in the answers. With the manner, `qwen3.5:4b`: 59 of 62
+   sentences, median 1.9 s. The version before it got 61, and one of the two lost sentences now fails there too. Facts told only
+   in a recent message are often missed, before (8 of 14) and now (10 of 14): worth improving.
    The prompt now separates facts about the user from what the model knows about the world: before, it refused to tell
    the history of Portugal.
 2. **Login and profiles**: Carlos controls everything, his brother only his own room. Permissions

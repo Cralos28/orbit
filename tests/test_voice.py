@@ -34,11 +34,22 @@ def test_what_orbit_said_to_prepare_the_model_is_left_out(models):
     assert voice.hear([0.0] * 10, primed=False) == "Olá. Sim."
 
 
-def test_speech_is_a_sound_file(models):
+def test_speech_is_a_sound_file(models, monkeypatch):
+    monkeypatch.setattr(config, "VOICE_ROBOT", 0)
     with wave.open(io.BytesIO(voice.say("Olá"))) as sound:
         assert (sound.getframerate(), sound.getnchannels()) == (22_050, 1)
-        samples = voice.from_bytes(sound.readframes(10))
+        samples = voice.from_bytes(sound.readframes(3))
     assert list(samples) == pytest.approx([0, 0.5, -1], abs=0.001)
+
+
+def test_the_robotic_effect_repeats_the_voice_without_making_it_louder():
+    click = [0.0, 0.5] + [0.0] * 998
+    metallic = voice.robotic(click, 10_000, 0.5)
+    assert len(metallic) == len(click) + voice.RINGING * 10_000
+    assert max(metallic) == pytest.approx(0.5) and metallic[1] == max(metallic)
+    assert metallic[1 + 45] == pytest.approx(0.5 * 0.5 * 0.7)
+    assert abs(metallic[-1]) < 0.001
+    assert voice.robotic(click, 10_000, 0) == click
 
 
 def test_the_voice_needs_every_model(monkeypatch):

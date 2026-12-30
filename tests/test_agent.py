@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from orbit import agent, config, db, search, tools
+from orbit import agent, config, db, humour, search, tools
 
 
 def step(tool, **arguments):
@@ -360,3 +360,11 @@ def test_the_next_message_starts_with_what_the_model_already_read(conn, monkeypa
     assert [m["content"] for m in after[1:]] == ["Capital da Noruega?", "Oslo.", "E da Suécia?"]
     assert reply[: len(after)] == after
     assert "15:07" in reply[-1]["content"]
+
+
+def test_the_remark_ends_the_answer_and_is_saved(conn, monkeypatch):
+    monkeypatch.setattr(humour, "_sometimes", lambda options: options[:1])
+    client = FakeClient(step("calculate", expression="2+2"), step("reply"), "São quatro.")
+    answer = agent.ask(client, conn, "Quanto é 2+2?", Screen(no))
+    assert answer == f"São quatro. {humour.SUMS[0]}"
+    assert db.recent_messages(conn, 2)[-1]["content"] == answer

@@ -41,7 +41,8 @@ SEARXNG_URL = _address("SEARXNG_URL")
 NEWS_ENABLED = os.getenv("NEWS_ENABLED", "false").strip().lower() == "true"
 # The voice is on if its models are here. `python infra/voice.py` downloads them.
 VOICE_DIR = ROOT / os.getenv("VOICE_DIR", "data/voice")
-VOICE = os.getenv("VOICE", "pt_PT-dii-high").strip()
+VOICE = os.getenv("VOICE", "pt_PT-miro-high").strip()
 VOICE_SPEED = float(os.getenv("VOICE_SPEED", "1"))
+VOICE_ROBOT = float(os.getenv("VOICE_ROBOT", "0.35"))  # From 0, a person, to 1, a machine.
 # How many past messages are sent to the model with each request, if they fit.
 HISTORY_LIMIT = int(os.getenv("HISTORY_LIMIT", "20"))

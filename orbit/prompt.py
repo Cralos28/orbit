@@ -3,7 +3,7 @@
 import re
 from datetime import timedelta
 
-from orbit import tools
+from orbit import config, tools
 from orbit.dates import describe_day
 
 # "Lembra-me de pagar a luz", "que tarefas tenho?". Only then is the model told that Orbit does not
@@ -25,6 +25,18 @@ Nothing was saved, so do not say "fica guardado", "registei" or "vou lembrar-me"
 
 SPOKEN = """This answer will be read aloud: give it in one to three short sentences, without lists or symbols.
 """
+
+# The jokes come from `orbit/humour.py`: the small model wrote remarks that made no sense, or were false.
+MANNER = """Your manner is formal, calm and brief, like an old butler who treats the user{name} by "tu": "podes", "o teu"
+and "a tua", never "pode", "o seu" or "a sua". Do not make jokes.
+"""
+IN_DANGER = """Somebody may be in danger now: start with "Liga já para o 112".
+"""
+DANGER = re.compile(
+    r"\b(dor(es)? (forte )?no peito|falta de ar|não (consig[ao]|consegue|está a) respirar|desmai\w+|inconsciente|engasg\w+"
+    r"|muito sangue|suic\w+|matar-me|incêndio|a arder|avc|enfarte)\b",
+    re.IGNORECASE,
+)
 
 
 def build_system_prompt(now, memories):
@@ -95,6 +107,8 @@ def build_reply_prompt(question, results, memories, now, aloud=False):
     done = "\n".join(f"- {result}" for result in results) or (
         "- No tool was used. Nothing was saved, changed or removed."
     )
+    reminder = NO_REMINDERS if ASKED_FOR_REMINDER.search(question) else ""
+    remark = "" if results or reminder or "?" in question else ONLY_A_REMARK
     # The days, the memories and the question are repeated here, next to the answer. From the start
     # of the prompt, the small model mixed up the days and forgot allergies.
     today = now.date()
@@ -102,6 +116,8 @@ def build_reply_prompt(question, results, memories, now, aloud=False):
         f"- {name}{describe_day(today + timedelta(days=n))}"
         for n, name in enumerate(["hoje: ", "amanhã: ", "depois de amanhã: ", *[""] * 5])
     )
+    # With them, it put the full date in small talk.
+    days = "" if remark else f"Days, only if the answer needs one:\n{days}\n"
     facts = "\n".join(f"- {memory}" for memory in memories)
     # A replaced memory is gone, but the conversation where the user told it is not.
     known = (
@@ -112,21 +128,20 @@ def build_reply_prompt(question, results, memories, now, aloud=False):
         if facts
         else ""
     )
-    reminder = NO_REMINDERS if ASKED_FOR_REMINDER.search(question) else ""
-    remark = "" if results or reminder or "?" in question else ONLY_A_REMARK
     spoken = SPOKEN if aloud and not remark else ""  # A remark is already short.
+    manner = MANNER.format(name=f", {config.USER_NAME}," if config.USER_NAME else "")
+    if DANGER.search(question):
+        manner += IN_DANGER
     return f"""Right now it is {describe_day(today)}, {now:%H:%M}.
 Now write the answer to the user's last message: plain text, no JSON.
 Tool results in this turn:
 {done}
-Days, only if the answer needs one:
-{days}
-{known}If the user asks about something said earlier, look for it in the whole conversation above.
+{days}{known}If the user asks about something said earlier, look for it in the whole conversation above.
 You are not the user. Say the facts about them with "és", "tens" or "vives", never with "sou",
 "tenho" or "vivo". About the user, use only the facts listed here or in the conversation.
 If the message is about anything else, such as history, science or a recipe, answer it with what you know about
 the world.
 Never say you created, saved or deleted anything that is not listed above.
 {reminder}If something they asked for was not done, say so. Do not say you noted the request.
-{remark}{spoken}
+{remark}{spoken}{manner}
 The message to answer: {question}"""
