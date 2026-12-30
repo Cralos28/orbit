@@ -5,15 +5,20 @@ import Confirmation from "./Confirmation.jsx";
 
 const NEAR_END = 80; // Pixels. Further up, the user is reading something older.
 
-// The conversation. `doing` and `answer` are what Orbit is doing and writing now.
-export default function Chat({ messages, doing, answer, confirmation, onConfirm, suggestion, onSuggestion }) {
+// Only the last request: what the user said and, from when Orbit starts to answer, the answer in its
+// place. `doing` and `writing` are what Orbit is doing and writing now.
+export default function Chat({ shown, doing, writing, confirmation, onConfirm, suggestion, onSuggestion }) {
   const box = useRef(null);
   const following = useRef(true); // The end is on the screen, so it stays there.
+  const { question, cards = [], reply, failed } = shown ?? {};
 
   useEffect(() => {
-    if (messages.at(-1)?.role === "user") following.current = true;
+    following.current = true;
+  }, [question]);
+
+  useEffect(() => {
     if (following.current) box.current.scrollTop = box.current.scrollHeight;
-  }, [messages, doing, answer, confirmation, suggestion]);
+  }, [shown, doing, writing, confirmation, suggestion]);
 
   function scrolled() {
     const { scrollTop, scrollHeight, clientHeight } = box.current;
@@ -22,22 +27,18 @@ export default function Chat({ messages, doing, answer, confirmation, onConfirm,
 
   return (
     <div className="chat" ref={box} onScroll={scrolled} tabIndex="0" role="log" aria-label="Conversa">
-      {messages.map((message, index) =>
-        message.role === "action" ? (
-          <Card key={index} card={message.action} />
-        ) : (
-          <p key={index} className={message.role}>
-            {message.content}
-          </p>
-        )
-      )}
+      {question && !writing && !reply && !confirmation && <p className="user">{question}</p>}
       {/* Screen readers get the finished answer, not every piece. */}
-      {answer && (
+      {writing && (
         <p className="assistant" aria-hidden="true">
-          {answer}
+          {writing}
         </p>
       )}
-      {doing && <p className="doing">{doing}</p>}
+      {reply && <p className={failed ? "error" : "assistant"}>{reply}</p>}
+      {cards.map((card, index) => (
+        <Card key={index} card={card} />
+      ))}
+      {doing && !reply && <p className="doing">{doing}</p>}
       {confirmation && <Confirmation key={confirmation.id} data={confirmation} onAnswer={onConfirm} />}
       {suggestion && (
         <section className="question">

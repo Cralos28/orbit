@@ -22,11 +22,9 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
 /* Before the conversation: Orbit in the middle */
 main > h2 { min-height: 1.2em; padding: 0 1.25rem 1rem; text-align: center; font-size: clamp(1.6rem, 3.4vw, 2.4rem); line-height: 1.2; font-weight: 600; }
-form { display: flex; gap: 0.6rem; width: 100%; max-width: 46rem; margin: 0 auto; padding: 0.6rem 1.25rem 12vh; }
+form { display: flex; gap: 0.6rem; width: 100%; max-width: 46rem; margin: 0 auto; padding: 0.6rem 1.25rem 1.4rem; }
 
-/* When it starts, Orbit goes up and the conversation opens below */
-.talking .slot { flex: 0 0 42%; }
-.talking form { padding-bottom: 1.4rem; }
+/* What is said appears just above the field. Up to four lines fit without making Orbit smaller */
 .voice { min-height: 1.55em; padding: 0 1.25rem; text-align: center; font: 0.875rem/1.55 var(--font-tech); color: var(--accent); }
 .voice.error { color: var(--problem); }
 .microphone { flex: none; width: 3.4rem; display: grid; place-items: center; }
@@ -34,10 +32,12 @@ form .microphone { padding: 0; }
 .microphone svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .microphone[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 .chat {
-  flex: 1 1 0;
+  flex: 0 1 auto;
+  min-height: 8.5rem;
+  max-height: 45%;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   gap: 1.1rem;
   width: 100%;
   max-width: 46rem;
@@ -49,8 +49,9 @@ form .microphone { padding: 0; }
   scrollbar-color: var(--line) transparent;
   animation: appear 0.4s both;
 }
+.chat > :first-child { margin-top: auto; }
 .chat > * { flex: none; max-width: 100%; overflow-wrap: anywhere; }
-.chat > .user { align-self: flex-end; max-width: 85%; padding: 0.55rem 1rem; border-radius: 1.2rem 1.2rem 0.3rem 1.2rem; background: var(--user); white-space: pre-wrap; }
+.chat > .user { max-width: 85%; padding: 0.55rem 1rem; border-radius: 1.2rem; background: var(--user); white-space: pre-wrap; }
 .assistant { font-size: 1.0625rem; white-space: pre-wrap; }
 .error { color: var(--problem); }
 .doing { font: 0.875rem var(--font-tech); color: var(--accent); }
@@ -133,7 +134,7 @@ button:disabled { opacity: 0.55; cursor: default; }
 .hidden-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 @media (max-width: 720px) {
-  form, .talking form { padding-bottom: 1rem; }
+  form { padding-bottom: 1rem; }
   form button { padding: 0 1.1rem; }
   .summary .beside { flex-direction: column; align-items: stretch; }
   .beside .slot { flex: 0 0 32%; }

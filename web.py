@@ -126,7 +126,6 @@ class Session:
             used = {tool["capability"] for tool in tools.available().values()}
             return {
                 "hello": summary.hello(datetime.now()),
-                "messages": db.recent_messages(conn, config.HISTORY_LIMIT),
                 "memories": db.list_memories(conn),
                 "topics": taste.topics(conn, datetime.now().date()),
                 "network": network.build(conn, day_of(datetime.now())),

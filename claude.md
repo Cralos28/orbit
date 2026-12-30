@@ -18,19 +18,27 @@ memories (save, list, delete), confirmation before
 deleting, and a log of every action in the `actions` table.
 
 Also a local web interface in React, with confirmation buttons, action cards, light and dark mode
-and a warning when Ollama is off. It has only Orbit and the conversation: Orbit is in the middle, and goes up when
-the conversation starts. Carlos took out the lists of what it knows and did on 2026-12-29.
+and a warning when Ollama is off. It has only Orbit and the conversation: Orbit takes most of the page, and what is
+said appears at the bottom, just above the field. Carlos took out the lists of what it knows and did on 2026-12-29.
 
 Orbit is drawn as an irregular sphere, and nothing in it is decoration: each point is a memory, an article, an old
 exchange or a tool that saves nothing, each spark around it is one of its words, and each thread is a link. The
 hidden conversations are points without their text. Only the points used in the current or last request light up,
 joined in the order the code used them. Names appear only under the mouse. It opens while Orbit writes.
 Until somebody calls it or writes, it sleeps: small dark points, no links. It wakes from the centre outwards, and falls
-asleep when it stops listening or, without the microphone, 10 seconds after the answer.
+asleep when it stops listening or, without the microphone, 10 seconds after the answer, or more if it is long.
 
 The whole model goes to the graphics card (`FULL_GPU` in `.env`), because Ollama alone left half of it in the
 processor. If it does not fit, Ollama decides again. The page asks for it to be loaded when it opens or gets the
 focus, and it stays loaded for an hour (`KEEP_LOADED`).
+
+The page shows one thing at a time: what the user said and, when Orbit starts to answer, the answer in its place. When
+Orbit falls asleep the screen is cleared, unless a question waits for the user. A long written answer stays for as long
+as it takes to read.
+
+After 10 minutes without talking (`CONVERSATION_PAUSE`) a new conversation starts: the model no longer gets the messages
+before that pause, only the excerpts that the search finds in them. With conversations from an hour before, it found
+14 of 14 facts told in them or in memories, and 13 before, and answered in 1.5 s instead of 1.8 s.
 
 The model skips what it has already read only while the start of the request does not change. So the instructions stay the
 same during the day, the excerpts of old conversations go right before the message, the time goes only in the request for

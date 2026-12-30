@@ -121,18 +121,35 @@ def save_exchange(conn, question, answer):
     return exchange
 
 
-def recent_messages(conn, limit):
-    """Return the last visible messages, oldest first: `limit` at most, and more than half of it.
+def _conversation_start(conn, pause):
+    """Return the id of the first message after the last pause of more than `pause` minutes.
+
+    If the pause is still going on, it is an id that no message has yet.
+    """
+    return conn.execute(
+        "SELECT COALESCE(MAX(id), 0) FROM ("
+        "SELECT id, unixepoch(created_at) - LAG(unixepoch(created_at)) OVER (ORDER BY id) AS silence FROM ("
+        "SELECT id, created_at FROM messages "
+        "UNION ALL SELECT MAX(id) + 1, CURRENT_TIMESTAMP FROM messages HAVING COUNT(*))) "
+        "WHERE silence > ? * 60",
+        (pause,),
+    ).fetchone()[0]
+
+
+def recent_messages(conn, limit, pause):
+    """Return the last visible messages of the current conversation, oldest first: `limit` at most, and
+    more than half of it. After `pause` minutes without talking there are none.
 
     The oldest leave in blocks. If one left with each message, the start of the conversation would
     always be different, and the model would have to read all of it again.
     """
-    total = conn.execute(f"SELECT COUNT(*) FROM messages WHERE {VISIBLE}").fetchone()[0]
+    current = f"{VISIBLE} AND messages.id >= {_conversation_start(conn, pause)}"
+    total = conn.execute(f"SELECT COUNT(*) FROM messages WHERE {current}").fetchone()[0]
     block = max(2, limit // 4 * 2)  # Even, so that a question stays with its answer.
     if total > limit:
         limit = max(0, total - ceil((total - limit) / block) * block)
     rows = conn.execute(
-        f"SELECT role, content FROM messages WHERE {VISIBLE} ORDER BY id DESC LIMIT ?",
+        f"SELECT role, content FROM messages WHERE {current} ORDER BY id DESC LIMIT ?",
         (limit,),
     ).fetchall()
     return [{"role": role, "content": content} for role, content in reversed(rows)]

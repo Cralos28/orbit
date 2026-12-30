@@ -10,7 +10,8 @@ import Voice from "./voice.js";
 const HEALTH_INTERVAL = 30_000;
 const BRIEF_INTERVAL = 2_000;
 const BRIEF_HOUR = 6; // The summary of the day is not shown before this.
-const REST = 10_000; // Without the microphone, Orbit falls asleep this long after the last answer.
+const REST = 10_000; // Orbit falls asleep this long after a written answer, or later if it is long.
+const READING = 70; // Milliseconds to read each letter, without hurry.
 const LEFT_OPEN = 60_000; // After this, somebody may not be looking at the page.
 const EMPTY = {
   hello: "",
@@ -41,7 +42,8 @@ function remember(name, value) {
 
 export default function App() {
   const [saved, setSaved] = useState(EMPTY); // What is in the database.
-  const [messages, setMessages] = useState([]);
+  // The last request: { question, cards, reply, failed }. It leaves the screen when Orbit falls asleep.
+  const [shown, setShown] = useState(null);
   const [turn, setTurn] = useState(NOTHING); // What is being written, and the path of the last request.
   const [confirmation, setConfirmation] = useState(null);
   // loading, idle, thinking, stopping or confirming
@@ -50,7 +52,7 @@ export default function App() {
   const [theme, setTheme] = useState(() => (recall("theme") === "light" ? "light" : "dark"));
   const [brief, setBrief] = useState(NO_NEWS); // The news of the day.
   const [text, setText] = useState("");
-  const [talking, setTalking] = useState(false); // The conversation has started.
+  const [greeted, setGreeted] = useState(false); // The user already spoke, so the greeting is over.
   const [now, setNow] = useState(() => new Date());
   const [summary, setSummary] = useState(null); // Its settings, while it is open.
   const [summaryTrail, setSummaryTrail] = useState([]);
@@ -67,8 +69,6 @@ export default function App() {
   const input = useRef(null);
   const slot = useRef(null); // Where the network is drawn.
 
-  const add = (message) => setMessages((current) => [...current, message]);
-
   const loadState = useCallback(async () => {
     const state = await request("/api/state");
     if (state.error) setProblem(state.error);
@@ -82,10 +82,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    loadState().then((state) => {
-      setMessages(state.messages ?? []);
-      setStatus("idle");
-    });
+    loadState().then(() => setStatus("idle"));
   }, [loadState]);
 
   useEffect(() => {
@@ -153,9 +150,17 @@ export default function App() {
     Boolean(summary || speaking || text || hearing?.awake) || (status !== "idle" && status !== "loading");
   useEffect(() => {
     if (active) return setAwake(true);
-    const timer = setTimeout(() => setAwake(false), listening ? 0 : REST);
+    // With the microphone, the silence was already waited for. A written answer may still be being read.
+    const heard = listening && (aloud.current || !shown);
+    const rest = heard ? 0 : Math.max(REST, (shown?.reply?.length ?? 0) * READING);
+    const timer = setTimeout(() => setAwake(false), rest);
     return () => clearTimeout(timer);
-  }, [active, listening]);
+  }, [active, listening, shown]);
+
+  // A question that waits for the user stays, with the answer it is about.
+  useEffect(() => {
+    if (!awake && !active && !suggestion) setShown(null);
+  }, [awake, active, suggestion]);
 
   async function rate(id, interesting) {
     const result = await request("/api/news", { id, interesting });
@@ -202,19 +207,19 @@ export default function App() {
       } else if (event.use) {
         setTurn((current) => ({ ...current, trail: extend(current.trail, event.use) }));
       } else if (event.action) {
-        add({ role: "action", action: event.action });
+        setShown((current) => ({ ...current, cards: [...current.cards, event.action] }));
         loadState(); // Show the new memory right away.
       } else if (event.confirm) {
         setConfirmation(event.confirm);
         setStatus("confirming");
         return;
       } else {
-        const error = Boolean(event.error);
-        const content = event.error ?? event.answer;
-        add({ role: error ? "error" : "assistant", content });
+        const failed = Boolean(event.error);
+        const reply = event.error ?? event.answer;
+        setShown((current) => ({ ...current, reply, failed }));
         setTurn((current) => ({ ...current, answer: "" }));
-        if (error) {
-          say(content);
+        if (failed) {
+          say(reply);
           checkHealth();
         }
       }
@@ -240,8 +245,8 @@ export default function App() {
     aloud.current = spoken;
     latest.current++;
     setSuggestion(null);
-    add({ role: "user", content: question });
-    setTalking(true);
+    setShown({ question, cards: [] });
+    setGreeted(true);
     setTurn(NOTHING);
     exchange("/api/messages", { text: question, aloud: spoken });
   }
@@ -312,6 +317,7 @@ export default function App() {
   }
 
   const working = status === "thinking" || status === "stopping";
+  const talking = Boolean(shown || suggestion);
   const view = summary ? "in-summary" : talking ? "talking" : "";
   return (
     <div className={`app ${view}`}>
@@ -365,16 +371,16 @@ export default function App() {
           <div className="slot" ref={slot} />
           {talking ? (
             <Chat
-              messages={messages}
+              shown={shown}
               doing={working ? describe(status, turn) : ""}
-              answer={turn.answer}
+              writing={turn.answer}
               confirmation={confirmation}
               onConfirm={answerConfirmation}
               suggestion={suggestion}
               onSuggestion={answerSuggestion}
             />
           ) : (
-            <h2>{saved.hello && `${saved.hello} Em que posso ajudar?`}</h2>
+            <h2>{!greeted && saved.hello && `${saved.hello} Em que posso ajudar?`}</h2>
           )}
           {(voice || voiceProblem) && (
             <p className={voiceProblem ? "voice error" : "voice"} role="status">

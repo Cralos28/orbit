@@ -58,7 +58,7 @@ def test_what_older_versions_hid_stays_hidden(conn):
     conn.execute("INSERT INTO history_cutoffs VALUES (2)")
     save(conn, "Olá", "Está sol.")
     assert excerpts(conn, "amendoim") == ""
-    assert len(db.recent_messages(conn, 10)) == 4
+    assert len(db.recent_messages(conn, 10, pause=10)) == 4
 
 
 @pytest.mark.parametrize("text", ['"', "sopa* OR", "NEAR(sopa", "content:sopa", "'; DROP TABLE"])
@@ -89,3 +89,38 @@ def test_old_databases_get_the_index(tmp_path):
         conn = db.connect(path)
         assert len(db.search_words(conn, ["farol"], 3, skip=0)) == 1
         conn.close()
+
+
+def test_a_new_conversation_starts_after_a_pause(conn, monkeypatch):
+    monkeypatch.setattr(config, "HISTORY_LIMIT", 20)
+    save(conn, "Gosto de sopa.", "O farol é alto.")
+    ago(conn, 1, 60)
+    ago(conn, 3, 9)
+    assert questions(conn, "Olá") == ["O farol é alto."]
+    save(conn, "Está sol.")
+    assert questions(conn, "Olá") == ["O farol é alto.", "Está sol."]
+    ago(conn, 3, 40)
+    ago(conn, 5, 11)
+    assert questions(conn, "Olá") == []
+    # What was said before can still be found.
+    assert "User: O farol é alto." in excerpts(conn, "farol")
+
+
+def test_a_new_conversation_counts_its_own_messages(conn, monkeypatch):
+    monkeypatch.setattr(config, "HISTORY_LIMIT", 4)
+    save(conn, "a", "b", "c")
+    for exchange in (1, 3, 5):
+        ago(conn, exchange, 30)
+    save(conn, "d", "e")
+    assert questions(conn, "Olá") == ["d", "e"]
+
+
+def ago(conn, exchange, minutes):
+    conn.execute(
+        "UPDATE messages SET created_at = datetime('now', ?) WHERE id IN (?, ?)",
+        (f"-{minutes} minutes", exchange, exchange + 1),
+    )
+
+
+def questions(conn, text):
+    return [m["content"] for m in build_history(conn, text, "")[0] if m["role"] == "user"]

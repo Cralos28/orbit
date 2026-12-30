@@ -93,7 +93,7 @@ def test_message_is_answered_and_saved(site):
         [{"action": CARD}, {"answer": "Guardei."}],
     )
     state = json.loads(site.request("GET", "/api/state")[1])
-    assert [m["content"] for m in state["messages"]] == ["olá", "Guardei."]
+    assert "messages" not in state  # The page shows only what is said while it is open.
     assert [m["content"] for m in state["memories"]] == ["Gosta de chá"]
 
 

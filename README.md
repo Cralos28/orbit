@@ -14,6 +14,8 @@ computer. Only the weather, web search and news, all off by default, go outside.
   if it should remember something lasting you mention. It never saves it without your yes.
   When a new fact contradicts an old one, it asks if it should replace it.
   A fact with an end, such as "estou de férias até dia 10", leaves by itself after that day.
+- Shows only your last message or its answer. After 10 minutes without talking, a new conversation starts
+  (`CONVERSATION_PAUSE` in `.env`).
 - Finds what you said in old conversations when it matters for your question, even if you now use other
   words.
 - Works out sums, and if you turn them on, tells the weather and searches the web, showing its sources.

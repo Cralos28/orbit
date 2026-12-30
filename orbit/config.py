@@ -46,3 +46,5 @@ VOICE_SPEED = float(os.getenv("VOICE_SPEED", "1"))
 VOICE_ROBOT = float(os.getenv("VOICE_ROBOT", "0.35"))  # From 0, a person, to 1, a machine.
 # How many past messages are sent to the model with each request, if they fit.
 HISTORY_LIMIT = int(os.getenv("HISTORY_LIMIT", "20"))
+# Minutes without talking after which a new conversation starts. The old one can still be searched.
+CONVERSATION_PAUSE = float(os.getenv("CONVERSATION_PAUSE", "10"))

@@ -49,13 +49,13 @@ def build_history(conn, text, system_prompt):
     """Return the messages to send between the system prompt and the user's message, and the ids of
     the old exchanges found for it.
 
-    The oldest messages are left out when they do not fit: Ollama would cut the text by itself,
+    They are only from the current conversation. The oldest messages are left out when they do not fit: Ollama would cut the text by itself,
     without telling. What is left out can still be found by the search.
     """
     reserved = RESERVED_TOKENS + (SEARCH_TOKENS if config.SEARXNG_URL else 0)
     room = (config.CONTEXT_TOKENS - reserved) * CHARS_PER_TOKEN
     room -= len(system_prompt) + 2 * len(text) + MAX_EXCERPTS * 2 * MAX_EXCERPT_CHARS
-    recent = db.recent_messages(conn, config.HISTORY_LIMIT)
+    recent = db.recent_messages(conn, config.HISTORY_LIMIT, config.CONVERSATION_PAUSE)
     while recent and sum(len(message["content"]) for message in recent) > room:
         recent = recent[2:]  # A question and its answer.
 

@@ -12,7 +12,7 @@ def test_history_survives_reopening(tmp_path):
     conn.close()
 
     conn = db.connect(path)
-    assert db.recent_messages(conn, 10) == [
+    assert db.recent_messages(conn, 10, pause=10) == [
         {"role": "user", "content": "Olá"},
         {"role": "assistant", "content": "Olá, Carlos!"},
     ]
@@ -23,7 +23,7 @@ def test_limit_keeps_latest_messages_in_order(tmp_path):
     conn = db.connect(tmp_path / "orbit.db")
     for n in range(3):
         db.save_exchange(conn, f"q{n}", f"a{n}")
-    contents = [m["content"] for m in db.recent_messages(conn, 4)]
+    contents = [m["content"] for m in db.recent_messages(conn, 4, pause=10)]
     assert contents == ["q1", "a1", "q2", "a2"]
     conn.close()
 
@@ -33,7 +33,7 @@ def test_the_conversation_keeps_its_start_for_some_messages(tmp_path):
     starts, sizes = [], []
     for n in range(20):
         db.save_exchange(conn, f"q{n}", f"a{n}")
-        recent = db.recent_messages(conn, 8)
+        recent = db.recent_messages(conn, 8, pause=10)
         assert recent[-1]["content"] == f"a{n}"
         starts.append(recent[0]["content"])
         sizes.append(len(recent))
@@ -46,7 +46,7 @@ def test_failed_save_leaves_nothing_behind(tmp_path):
     conn = db.connect(tmp_path / "orbit.db")
     with pytest.raises(sqlite3.IntegrityError):
         db.save_exchange(conn, "question", None)
-    assert db.recent_messages(conn, 10) == []
+    assert db.recent_messages(conn, 10, pause=10) == []
     conn.close()
 
 

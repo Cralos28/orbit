@@ -75,13 +75,13 @@ def test_sends_history_and_memories_and_saves_exchange(conn):
     assert "É alérgico a amendoim (id 1)" in system["content"]
     assert [m["content"] for m in rest] == ["before", "earlier answer", "now"]
     assert "No tool was used" in client.requests[-1][-1]["content"]
-    assert len(db.recent_messages(conn, 10)) == 4
+    assert len(db.recent_messages(conn, 10, pause=10)) == 4
 
 
 def test_saves_nothing_when_ollama_is_down(conn):
     with pytest.raises(ConnectionError):
         ask(FakeClient(), conn, "hello", no)
-    assert db.recent_messages(conn, 10) == []
+    assert db.recent_messages(conn, 10, pause=10) == []
 
 
 def test_error_goes_back_to_the_model_which_can_correct_it(conn):
@@ -92,7 +92,7 @@ def test_error_goes_back_to_the_model_which_can_correct_it(conn):
     assert client.requests[1][-1]["content"].startswith("Error")
     assert "Memory saved: Gosta de chá" in client.requests[-1][-1]["content"]
     assert contents(conn) == ["Gosta de chá"]
-    assert [m["content"] for m in db.recent_messages(conn, 10)] == ["chá", "Feito."]
+    assert [m["content"] for m in db.recent_messages(conn, 10, pause=10)] == ["chá", "Feito."]
 
 
 def test_repeated_call_runs_once_and_loop_stops(conn):
@@ -141,11 +141,11 @@ def test_forgetting_a_memory_hides_only_what_was_said_about_it(conn):
     delete = step("delete_memories", memory_ids=[1])
 
     ask(FakeClient(delete, "Nada."), conn, "esquece isso", no)
-    assert len(db.recent_messages(conn, 10)) == 6
+    assert len(db.recent_messages(conn, 10, pause=10)) == 6
 
     # The message that asks to forget names the fact too, so it is hidden as well.
     ask(FakeClient(delete, step("reply")), conn, "esquece que sou alérgico a amendoim", yes)
-    assert [m["content"] for m in db.recent_messages(conn, 10)] == [
+    assert [m["content"] for m in db.recent_messages(conn, 10, pause=10)] == [
         "Vi um farol", "Que bom!", "esquece isso", agent.NOTHING_DELETED,
     ]
 
@@ -228,7 +228,7 @@ def test_stopping_keeps_what_was_written(conn):
     screen = Screen(no, stop_after="dois")
     answer = agent.ask(FakeClient(step("reply"), "um dois três"), conn, "conta", screen)
     assert answer == f"um dois{agent.STOPPED_WRITING}"
-    assert db.recent_messages(conn, 10)[-1]["content"] == answer
+    assert db.recent_messages(conn, 10, pause=10)[-1]["content"] == answer
 
 
 def test_stopping_before_a_tool_runs_does_nothing(conn):
@@ -243,7 +243,7 @@ def test_stopping_after_forgetting_still_cuts_the_history(conn):
     screen = Screen(yes, stop_after="Apagado: É alérgico a amendoim.\n")
     client = FakeClient(step("delete_memories", memory_ids=[1]), step("reply"))
     assert agent.ask(client, conn, "esquece", screen).endswith(agent.STOPPED)
-    assert db.recent_messages(conn, 10) == []
+    assert db.recent_messages(conn, 10, pause=10) == []
 
 
 def test_stopping_closes_the_request_to_ollama(conn):
@@ -367,4 +367,4 @@ def test_the_remark_ends_the_answer_and_is_saved(conn, monkeypatch):
     client = FakeClient(step("calculate", expression="2+2"), step("reply"), "São quatro.")
     answer = agent.ask(client, conn, "Quanto é 2+2?", Screen(no))
     assert answer == f"São quatro. {humour.SUMS[0]}"
-    assert db.recent_messages(conn, 2)[-1]["content"] == answer
+    assert db.recent_messages(conn, 2, pause=10)[-1]["content"] == answer
