@@ -37,6 +37,8 @@ WEATHER_ENABLED = os.getenv("WEATHER_ENABLED", "false").strip().lower() == "true
 HOME_PLACE = os.getenv("HOME_PLACE", "").strip()
 # Address of SearXNG, see infra/README.md. Without it there is no web search.
 SEARXNG_URL = _address("SEARXNG_URL")
+# The private link of the calendar, which works as a password. Without it, the calendar is off.
+CALENDAR_URL = os.getenv("CALENDAR_URL", "").strip()
 # News in the morning summary. Off by default, because it asks a few sites for their articles.
 NEWS_ENABLED = os.getenv("NEWS_ENABLED", "false").strip().lower() == "true"
 # The voice is on if its models are here. `python infra/voice.py` downloads them.

@@ -4,7 +4,7 @@ import pytest
 
 from orbit import config
 from orbit.prompt import (
-    NO_REMINDERS,
+    NO_REMINDERS, ONLY_READS,
     ONLY_A_REMARK,
     SPOKEN,
     build_reply_prompt,
@@ -61,6 +61,17 @@ def test_the_manner_uses_the_name_of_the_user(monkeypatch):
     assert 'the user by "tu"' in build_reply_prompt("Hoje está frio", [], [], now)
     monkeypatch.setattr(config, "USER_NAME", "Rita")
     assert 'the user, Rita, by "tu"' in build_reply_prompt("Hoje está frio", [], [], now)
+
+
+@pytest.mark.parametrize("question, link, told", [
+    ("Marca dentista na sexta", "https://calendar", True),
+    ("Cancela a reunião de amanhã", "https://calendar", True),
+    ("O que tenho marcado na agenda?", "https://calendar", False),
+    ("Marca dentista na sexta", "", False),
+])
+def test_orbit_says_that_it_only_reads_the_calendar(monkeypatch, question, link, told):
+    monkeypatch.setattr(config, "CALENDAR_URL", link)
+    assert (ONLY_READS in build_reply_prompt(question, [], [], datetime(2026, 12, 27, 18, 5))) is told
 
 
 def test_reply_prompt_does_not_mention_missing_memories():

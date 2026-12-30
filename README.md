@@ -2,7 +2,7 @@
 
 A personal AI assistant that speaks European Portuguese and runs at home, on local models through
 [Ollama](https://ollama.com). Your conversations and memories stay in a SQLite file on your
-computer. Only the weather, web search and news, all off by default, go outside.
+computer. Only the weather, web search, news and calendar, all off by default, go outside.
 
 ## What it does
 
@@ -19,6 +19,8 @@ computer. Only the weather, web search and news, all off by default, go outside.
 - Finds what you said in old conversations when it matters for your question, even if you now use other
   words.
 - Works out sums, and if you turn them on, tells the weather and searches the web, showing its sources.
+- If you give it the private link of your Google Calendar, shows it next to Orbit, by month or by week, and answers
+  questions about it. It only reads: it cannot create, change or delete events.
 - If you turn it on, shows a summary in the morning with news about AI, software development and
   Salesforce, in Portuguese.
 - If you install its voice, listens and speaks. Say "Hey Orbit" and ask. What it hears never leaves your computer.
@@ -57,6 +59,12 @@ For the news, set `NEWS_ENABLED=true`. Orbit then asks a few sites for their lat
 The sites are in `orbit/news.py`.
 Mark each one as interesting or not, and Orbit chooses the next ones by your taste. The page shows what it learned,
 and you can make it forget any topic.
+
+For the calendar, open Google Calendar on a computer, then Settings, the name of your calendar and "Integrate calendar".
+Copy the "Secret address in iCal format" to `CALENDAR_URL` in `.env`, and restart Orbit. Treat this link like a password:
+whoever has it can read your calendar. "Reset", in the same place in Google, makes the old link stop working. Orbit asks
+Google for the calendar at most once every 5 minutes, and does not save it. Google may take a while to put a new event in
+this link. Links of other calendars in the iCal format should work too, but were not tried.
 
 Web search uses [SearXNG](https://docs.searxng.org) in Docker, on your computer. See
 [infra/README.md](infra/README.md). After that, `python infra/start.py` starts everything.

@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { dayOf, request, stream } from "./api.js";
+import Agenda from "./Agenda.jsx";
 import { doingOf } from "./capabilities.js";
 import Chat from "./Chat.jsx";
 import Network from "./Network.jsx";
+import { recall, remember } from "./storage.js";
 import Summary from "./Summary.jsx";
 import Voice from "./voice.js";
 
@@ -21,24 +23,8 @@ const EMPTY = {
 };
 const NOTHING = { answer: "", trail: [] };
 const ASLEEP = { awake: false, speaking: false };
+const NO_CARDS = [];
 const NO_NEWS = { news: [], working: false, notes: [] };
-
-// Private windows may refuse to save things. The page still works.
-function recall(name) {
-  try {
-    return localStorage.getItem(name);
-  } catch {
-    return null;
-  }
-}
-
-function remember(name, value) {
-  try {
-    localStorage.setItem(name, value);
-  } catch {
-    // Nothing else to do.
-  }
-}
 
 export default function App() {
   const [saved, setSaved] = useState(EMPTY); // What is in the database.
@@ -51,6 +37,7 @@ export default function App() {
   const [problem, setProblem] = useState(null);
   const [theme, setTheme] = useState(() => (recall("theme") === "light" ? "light" : "dark"));
   const [brief, setBrief] = useState(NO_NEWS); // The news of the day.
+  const [agendaOpen, setAgendaOpen] = useState(() => recall("agenda") !== "closed");
   const [text, setText] = useState("");
   const [greeted, setGreeted] = useState(false); // The user already spoke, so the greeting is over.
   const [now, setNow] = useState(() => new Date());
@@ -124,7 +111,9 @@ export default function App() {
 
   // Show the summary the first time each day, also when the page was left open during the night.
   const hasNews = saved.capabilities.includes("news"); // Without news there is nothing to show.
-  const today = hasNews && now.getHours() >= BRIEF_HOUR ? dayOf(now) : null;
+  const hasAgenda = saved.capabilities.includes("calendar");
+  const hasSummary = hasNews || hasAgenda;
+  const today = hasSummary && now.getHours() >= BRIEF_HOUR ? dayOf(now) : null;
   useEffect(() => {
     if (status !== "idle" || !today || recall("summary") === today) return;
     remember("summary", today);
@@ -317,10 +306,19 @@ export default function App() {
   }
 
   const working = status === "thinking" || status === "stopping";
+  // The events that the last answer used.
+  const cards = shown?.cards ?? NO_CARDS;
+  const used = useMemo(() => cards.flatMap(({ events = [] }) => events), [cards]);
+  const showAgenda = hasAgenda && agendaOpen && !summary;
+
+  function toggleAgenda() {
+    remember("agenda", agendaOpen ? "closed" : "open");
+    setAgendaOpen(!agendaOpen);
+  }
+
   const talking = Boolean(shown || suggestion);
-  const view = summary ? "in-summary" : talking ? "talking" : "";
   return (
-    <div className={`app ${view}`}>
+    <div className={showAgenda ? "app with-agenda" : "app"}>
       <Network
         slot={slot}
         network={saved.network}
@@ -337,7 +335,12 @@ export default function App() {
           <button onClick={() => setSummary(null)}>Saltar resumo</button>
         ) : (
           <>
-            {hasNews && (
+            {hasAgenda && (
+              <button className="wide" onClick={toggleAgenda} aria-expanded={agendaOpen}>
+                {agendaOpen ? "Esconder agenda" : "Agenda"}
+              </button>
+            )}
+            {hasSummary && (
               <button onClick={() => showSummary(false)} disabled={status !== "idle"}>
                 Resumo do dia
               </button>
@@ -354,12 +357,14 @@ export default function App() {
         </p>
       )}
 
+      {showAgenda && <Agenda today={dayOf(now)} used={used} />}
       {summary ? (
         <Summary
           slot={slot}
           hello={saved.hello}
           wait={summary.wait}
           brief={brief}
+          agendaDay={hasAgenda ? dayOf(now) : null}
           topics={saved.topics}
           onRate={rate}
           onForget={forget}

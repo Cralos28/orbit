@@ -28,6 +28,7 @@ MONTHS = [
     "dezembro",
 ]
 NEAR_DAYS = ["hoje", "amanhã", "depois de amanhã"]
+SPANS = ["esta semana", "próxima semana", "fim de semana"]
 # "dia 15", "15 de abril" or "15 de abril de 2028".
 DAY_PATTERN = rf"^(dia [0-9]{{1,2}}|[0-9]{{1,2}} de ({'|'.join(MONTHS)})( de [0-9]{{4}})?)$"
 _WEEKDAY = r"(?:segunda|terça|quarta|quinta|sexta)(?:-feira)?|sábado|domingo"
@@ -66,6 +67,19 @@ def find_day(text, today):
     if year:
         return date(int(year[0]), MONTHS.index(month) + 1, int(day))
     return _next(int(day), today, lambda n: (n, MONTHS.index(month)))
+
+
+def find_days(text, today):
+    """Turn one of `SPANS`, or a day, into its first and last day, or raise ValueError."""
+    if text not in SPANS:
+        day = find_day(text, today)
+        return day, day
+    sunday = today + timedelta(days=6 - today.weekday())
+    if text == "esta semana":
+        return today, sunday
+    if text == "próxima semana":
+        return sunday + timedelta(days=1), sunday + timedelta(days=7)
+    return max(today, sunday - timedelta(days=1)), sunday
 
 
 def settle_end(text, today):

@@ -8,13 +8,13 @@ import secrets
 import sys
 import threading
 import traceback
-from datetime import datetime
+from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
 from ollama import Client, ResponseError
 
-from orbit import config, db, listen, llm, meaning, network, suggest, summary, taste, tools, voice
+from orbit import agenda, config, db, listen, llm, meaning, network, suggest, summary, taste, tools, voice
 from orbit.agent import Interface, ask, explain_error
 from orbit.brief import Brief, day_of
 from orbit.speech import Sentences
@@ -25,6 +25,7 @@ LAST_EVENTS = {"answer", "error", "confirm"}
 MAX_BODY = 20_000
 MAX_TEXT = 4_000
 MAX_SAID = 1_000
+MAX_DAYS = 45  # Of the calendar, in one request. A month takes up to six weeks.
 HEALTH_SECONDS = 3
 # Built from `frontend/` with `npm run build`.
 FILES = {
@@ -134,6 +135,15 @@ class Session:
             }
         finally:
             conn.close()
+
+    def agenda(self, first, last):
+        """Return the events of these days. This is for the page: the model does not see it."""
+        if not config.CALENDAR_URL:
+            return {"days": [], "problem": None}
+        try:
+            return {"days": agenda.days(first, last, datetime.now()), "problem": None}
+        except agenda.AgendaError:
+            return {"days": [], "problem": "Não consegui ler o calendário."}
 
     def rate_news(self, news_id, interesting):
         conn = db.connect(self.db_path)
@@ -318,6 +328,15 @@ class NotListening(Exception):
     """The voice is off, or on in another page."""
 
 
+def _read_days(text):
+    """Read "2027-03-01/2027-03-31", or return None if it is not a short range of days."""
+    try:
+        first, last = map(date.fromisoformat, text.split("/"))
+    except ValueError:
+        return None
+    return (first, last) if 0 <= (last - first).days <= MAX_DAYS else None
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self._is_own_host():
@@ -326,6 +345,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(200, self.server.session.state())
         if self.path == "/api/brief":
             return self._send_json(200, self.server.session.brief.read())
+        if self.path.startswith("/api/agenda/"):
+            days = _read_days(self.path.removeprefix("/api/agenda/"))
+            if days is None:
+                return self._send_json(400, {"error": "Pedido inválido."})
+            return self._send_json(200, self.server.session.agenda(*days))
         if self.path == "/api/health":
             return self._send_json(200, self.server.session.health())
         if self.path not in FILES:

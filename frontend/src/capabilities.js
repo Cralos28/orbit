@@ -3,11 +3,12 @@ const DOING = {
   memories: "a ver o que sei de ti",
   conversations: "a procurar em conversas antigas",
   weather: "a ver a meteorologia",
+  calendar: "a ver a tua agenda",
   sums: "a fazer as contas",
   web: "a pesquisar na web",
 };
 // These save nothing in the database, so each one is a point itself, with the id 0.
-const TOOLS = { weather: "Meteorologia", sums: "Contas", web: "Pesquisa" };
+const TOOLS = { weather: "Meteorologia", calendar: "Agenda", sums: "Contas", web: "Pesquisa" };
 
 export const doingOf = (id) => DOING[id];
 

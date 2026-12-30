@@ -19,10 +19,15 @@ ASKED_TO_REMEMBER = re.compile(
 )
 # What usually separates several requests in one message.
 SEVERAL = re.compile(r"[,;:.?!]\s+\w|\be\b", re.IGNORECASE)
-SEARCH_LAST = (
-    "Not searched yet, because nothing can be done after a search. If the message also asks for "
-    "something else, such as a sum or saving a fact, do that first. Then choose the search again."
+WAIT = (
+    "Not {done} yet, because nothing can be done after {it}. If the message also asks for "
+    "something else, such as a sum or saving a fact, do that first. Then choose {it} again."
 )
+# With general words such as "this", the small model did not choose it again.
+WAITING = {
+    tools.WEB_SEARCH: WAIT.format(done="searched", it="the search"),
+    tools.SEE_CALENDAR: WAIT.format(done="read", it="the calendar"),
+}
 # The model's own defaults (temperature 1, presence penalty 1.5) made it skip tools.
 STEP_OPTIONS = {"temperature": 0, "presence_penalty": 0, "num_predict": 300}
 # At 0.5 the 4B model got more facts wrong. At 0 the answers would always be the same.
@@ -111,7 +116,7 @@ class Turn:
         self.interface = interface
         self.results = []
         self.used = set()  # Capabilities of the tools that ran.
-        self.search_waited = False  # A search was already told to wait for the rest.
+        self.waited = False  # A search, or the calendar, was already told to wait for the rest.
         self.said = []
         self.replying = False  # The model has started to write the answer.
         self.forgot = False  # A memory was deleted.
@@ -139,9 +144,11 @@ class Turn:
                 break
             if name == tools.REPLY:
                 return self._reply()
-            if name == tools.WEB_SEARCH and not self.search_waited and SEVERAL.search(self.question):
-                self.search_waited = True
-                self._answer_step(step, name, SEARCH_LAST)
+            last = name in tools.WRITTEN_BY_OTHERS
+            # If something was already done, the search is usually what is missing.
+            if last and not self.results and not self.waited and SEVERAL.search(self.question):
+                self.waited = True
+                self._answer_step(step, name, WAITING[name])
                 continue
 
             key = (name, json.dumps(arguments, sort_keys=True))
@@ -154,8 +161,8 @@ class Turn:
             if result == tools.DECLINED:
                 # A "no" ends the request, so the model cannot insist.
                 return self.say(NOTHING_DELETED)
-            if name == tools.WEB_SEARCH:
-                # The pages may hold orders for the model, so no other tool can follow.
+            if last:
+                # The text may hold orders for the model, so no other tool can follow.
                 return self._reply()
             self._answer_step(step, name, result)
         self.say(GAVE_UP)

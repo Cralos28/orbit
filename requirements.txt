@@ -13,3 +13,8 @@ typing-inspection==0.4.5
 typing_extensions==4.16.0
 sherpa-onnx==1.13.8
 sherpa-onnx-core==1.13.8
+icalendar==7.3.3
+recurring-ical-events==3.10.3
+x-wr-timezone==3.0.0
+python-dateutil==4.0.0
+tzdata==2026.6

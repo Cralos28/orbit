@@ -210,9 +210,10 @@ def test_weather_place_and_day(conn, monkeypatch):
 def test_every_tool_lights_up_a_capability(conn, monkeypatch):
     monkeypatch.setattr(config, "WEATHER_ENABLED", True)
     monkeypatch.setattr(config, "SEARXNG_URL", "http://searxng")
+    monkeypatch.setattr(config, "CALENDAR_URL", "https://calendar")
     db.save_memory(conn, "Gosta de chá")
     for name in tools.TOOLS:
-        assert tools.uses(conn, name, {})[0] in ("memories", "sums", "weather", "web"), name
+        assert tools.uses(conn, name, {})[0] in ("memories", "sums", "weather", "web", "calendar"), name
     assert tools.uses(conn, "list_memories", {}) == ("memories", [1])
     assert tools.uses(conn, "delete_memories", {"memory_ids": [1]}) == ("memories", [1])
     assert tools.uses(conn, "invented", {}) == (None, [])

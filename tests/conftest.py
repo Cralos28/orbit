@@ -1,6 +1,6 @@
 import pytest
 
-from orbit import config, db, humour, meaning, news, search, voice, weather
+from orbit import agenda, config, db, humour, meaning, news, search, voice, weather
 
 
 @pytest.fixture
@@ -16,6 +16,9 @@ def no_network_or_personal_settings(monkeypatch, tmp_path):
         raise AssertionError("tests must not use the network")
 
     monkeypatch.setattr(weather, "_get", refuse)
+    monkeypatch.setattr(agenda, "_get", refuse)
+    monkeypatch.setattr(agenda, "_kept", None)
+    monkeypatch.setattr(config, "CALENDAR_URL", "")
     monkeypatch.setattr(search, "_request", refuse)
     monkeypatch.setattr(news, "_get", refuse)
     monkeypatch.setattr(meaning, "_request", refuse)

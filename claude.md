@@ -70,6 +70,15 @@ memories. When a message asks for one, `orbit/prompt.py` tells the model to say 
 Sums are worked out in code. The weather comes from Open-Meteo, only if `WEATHER_ENABLED=true` in `.env`.
 Both show a card written by the code, because the model may repeat the numbers wrongly.
 
+The calendar is read only, through the private iCal link of Google Calendar, only if `CALENDAR_URL` is in `.env`. That link
+works as a password: it never goes to the model, the log or an error. It is read again after 5 minutes, and is never saved.
+Only the title, place and hours of each event are used. The code finds the days and writes the card. Invitations are written
+by other people, so after reading the calendar the model can only reply, as after a search. Asked to create or change an
+event, Orbit says that it cannot.
+
+The calendar is next to Orbit, by month or by week, as Carlos chose on 2026-12-30, and can be hidden. The events used in
+the last answer light up there. Under 1000 pixels of width there is no room for it, and the answer shows its card instead.
+
 Web search goes through SearXNG, in Docker on this computer, only if `SEARXNG_URL` is in `.env`. The card shows
 the words searched for and the sources. After a search the model can only reply: a page may hold orders for it.
 
@@ -98,7 +107,7 @@ appear. Old marks count less. The summary lists every topic learned, and each on
 
 The summary takes the whole page: a greeting (by name, if `USER_NAME` is in `.env`), then Orbit slides to
 the side and one part appears at a time. It moves on by itself, stops while the mouse is over the text, and can
-be paused or skipped. Today the news are the only part.
+be paused or skipped. The parts are the events left today, if there is a calendar, and the news.
 
 In messages with several requests, the code makes a search wait once, until the rest is done. The model picks memories
 by name, because it mixed up their numbers.
@@ -124,7 +133,7 @@ by name, because it mixed up their numbers.
 - `web.py`: local web server, using only the standard library. It answers only its own page
 - `frontend/`: the web page, in React with Vite and plain JavaScript. Theme colours are in
   `frontend/src/theme.css`, Orbit is drawn in
-  `frontend/src/drawing.js`, the conversation is `frontend/src/Chat.jsx` and the summary of the day is `frontend/src/Summary.jsx`.
+  `frontend/src/drawing.js`, the conversation is `frontend/src/Chat.jsx`, the calendar is `frontend/src/Agenda.jsx` and the summary of the day is `frontend/src/Summary.jsx`.
   The microphone and the sound are in `frontend/src/voice.js` and `frontend/public/microphone.js`. Node is only needed to build it
 - `static/`: the built page, served by `web.py`. Never edit it by hand; commit it with `frontend/`,
   so the Raspberry Pi does not need Node
@@ -146,6 +155,7 @@ by name, because it mixed up their numbers.
   It never saves or deletes
 - `orbit/taste.py`: what the user likes, learned from the marked news, and the order of the articles
 - `orbit/calculator.py`: sums, without ever running Python code
+- `orbit/agenda.py`: reads the calendar, and finds the events of some days or with some words
 - `orbit/search.py`: web search, asking SearXNG
 - `infra/`: starting everything, Docker and the settings of the services. See `infra/README.md`
 - `orbit/voice.py`: the models of the voice, from sound to text and from text to sound
@@ -163,7 +173,7 @@ by name, because it mixed up their numbers.
 - `orbit/prompt.py`: system prompt. The code, not the model, tells the user what was deleted. Deleting a
   memory removes its text from the log
 - `tests/`: tests, using a fake model
-- `evals/`: 62 sentences with the right outcome, run on the real model at a fixed date with made-up weather
+- `evals/`: 71 sentences with the right outcome, run on the real model at a fixed date with made-up weather, events
   and web pages. Run it before and after changing the prompt, the tools or the model. Never copy its sentences into the prompt
 - `evals/models.md`: the comparison of models, and what Gemma would need
 
@@ -271,11 +281,16 @@ on their servers; and automations that act without confirmation. The ideas worth
    in a recent message are often missed, before (8 of 14) and now (10 of 14): worth improving.
    The prompt now separates facts about the user from what the model knows about the world: before, it refused to tell
    the history of Portugal.
-2. **Login and profiles**: Carlos controls everything, his brother only his own room. Permissions
+2. ~~**Calendar**, read only, through the private link.~~ (done, not yet tried with the real calendar of Carlos)
+   `qwen3.5:4b`: 70 of 71 sentences, 9 of them new, median 2.0 s. The first version got 63: with one more tool, the message
+   that makes a search wait was read as a failure. Now it says what was not searched or read yet. Still to measure: how long
+   a new event takes to appear in the link. If it takes hours, consider the login of Google, read only.
+   Creating events by voice comes only after the login, with a "sim" for each one.
+3. **Login and profiles**: Carlos controls everything, his brother only his own room. Permissions
    are checked in code, not in the prompt.
-3. **Move to the Raspberry Pi**: Docker, automatic start, database backups and a plan for when
+4. **Move to the Raspberry Pi**: Docker, automatic start, database backups and a plan for when
    the PC is off.
-4. **Home Assistant**: read states and control devices through the REST API, inside the home network. Token in `.env`.
+5. **Home Assistant**: read states and control devices through the REST API, inside the home network. Token in `.env`.
    1. Read states and turn lights and sockets on and off. Carlos picks by hand the devices Orbit can see: the others never
       reach the model, which also keeps the prompt short.
    2. Locks and alarms always ask for confirmation, in code.
@@ -283,7 +298,6 @@ on their servers; and automations that act without confirmation. The ideas worth
 
 **On hold**, until Carlos decides if they still fit:
 
-- **Calendar** in the morning summary ("tens reunião às 10h"), read only, through the private link of the calendar.
 - **Email**, read only: sort new emails by type (action, decision, information, social) and importance, show the most
   relevant ones in the morning summary and suggest next steps, such as a draft reply. Open the mailbox as
   read only and look only at unread emails of the last 24 hours. Carlos can say "never suggest this". Everything runs

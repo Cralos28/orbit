@@ -23,6 +23,13 @@ friendly sentence. Do not say what you know or do not know.
 Nothing was saved, so do not say "fica guardado", "registei" or "vou lembrar-me".
 """
 
+# "Marca dentista na sexta", but not "o que tenho marcado?".
+ASKED_TO_CHANGE_CALENDAR = re.compile(
+    r"\b((des|re)?marc(a|ar|as)|agend(ar|as)|agenda-\w+|cancel(a|ar|as)|adi(a|ar|as))\b", re.IGNORECASE
+)
+ONLY_READS = """Orbit can read the calendar but not change it. If the user asks to add, change or cancel something in it, say so.
+"""
+
 SPOKEN = """This answer will be read aloud: give it in one to three short sentences, without lists or symbols.
 """
 
@@ -62,6 +69,13 @@ def build_system_prompt(now, memories):
         if tools.WEB_SEARCH in tools.available()
         else ""
     )
+    calendar = (
+        '- "Tenho planos para terça?" -> {"tool": "see_calendar", "arguments": {"when": "terça-feira", "about": null}}\n'
+        '- "A que horas é a aula de piano hoje?" -> {"tool": "see_calendar", "arguments": {"when": "hoje", "about": "piano"}}\n'
+        '- "Quando é a revisão do carro?" -> {"tool": "see_calendar", "arguments": {"when": null, "about": "revisão carro"}}\n'
+        if tools.SEE_CALENDAR in tools.available()
+        else ""
+    )
     return f"""You are Orbit, a personal assistant.
 Always reply in European Portuguese (pt-PT), briefly.
 Address the user informally as "tu", never as "você".
@@ -99,7 +113,7 @@ When asked for the next step, answer in JSON. Examples:
 - "Esquece que sou vegetariano", with "É vegetariano (id 52)" -> {{"tool": "delete_memories", "arguments": {{"memory_ids": ["É vegetariano (id 52)"]}}}}
 - "Esquece que sou vegetariano", with no saved fact about that -> {{"tool": "{tools.REPLY}"}}
 - "São 3 camisolas a 19,90, quanto dá?" -> {{"tool": "calculate", "arguments": {{"expression": "3*19.90"}}}}
-{weather}{web}- "Que dia cansativo" -> {{"tool": "{tools.REPLY}"}}"""
+{calendar}{weather}{web}- "Que dia cansativo" -> {{"tool": "{tools.REPLY}"}}"""
 
 
 def build_reply_prompt(question, results, memories, now, aloud=False):
@@ -109,6 +123,8 @@ def build_reply_prompt(question, results, memories, now, aloud=False):
     )
     reminder = NO_REMINDERS if ASKED_FOR_REMINDER.search(question) else ""
     remark = "" if results or reminder or "?" in question else ONLY_A_REMARK
+    if tools.SEE_CALENDAR in tools.available() and ASKED_TO_CHANGE_CALENDAR.search(question):
+        reminder += ONLY_READS
     # The days, the memories and the question are repeated here, next to the answer. From the start
     # of the prompt, the small model mixed up the days and forgot allergies.
     today = now.date()

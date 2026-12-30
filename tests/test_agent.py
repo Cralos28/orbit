@@ -300,6 +300,17 @@ def test_after_a_search_the_model_can_only_reply(conn, monkeypatch):
     ]
 
 
+def test_after_the_calendar_the_model_can_only_reply(conn, monkeypatch):
+    db.save_memory(conn, "Gosta de chá")
+    monkeypatch.setattr(config, "CALENDAR_URL", "https://calendar")
+    monkeypatch.setattr(tools.agenda, "find", lambda first, last, about: [])
+    look = step("see_calendar", when="hoje", about=None)
+    client = FakeClient(look, step("delete_memories", memory_ids=[1]))
+    ask(client, conn, "o que tenho hoje?", yes)
+    assert len(client.requests) == 2
+    assert contents(conn) == ["Gosta de chá"]
+
+
 def test_a_search_waits_for_the_rest_of_the_message(conn, monkeypatch):
     monkeypatch.setattr(config, "SEARXNG_URL", "http://searxng")
     monkeypatch.setattr(search, "search_web", lambda q: "[1] Museu <https://museu.pt/>\nText: 18h.")

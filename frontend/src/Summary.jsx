@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import { Event, useAgenda } from "./Agenda.jsx";
 import { formatDay } from "./api.js";
 import Topics from "./Topics.jsx";
 
@@ -12,7 +13,7 @@ const CHOICES = [
 ];
 
 // The summary of the day, one part at a time. It moves on by itself, and can be paused or skipped.
-export default function Summary({ slot, hello, wait, brief, topics, onRate, onForget, onTrail, onFinish }) {
+export default function Summary({ slot, hello, wait, brief, agendaDay, topics, onRate, onForget, onTrail, onFinish }) {
   const [level, setLevel] = useState(-1); // -1 is the greeting.
   const [leaving, setLeaving] = useState(false);
   const [spent, setSpent] = useState(0);
@@ -24,7 +25,17 @@ export default function Summary({ slot, hello, wait, brief, topics, onRate, onFo
   const timer = useRef(null);
 
   const hasNews = brief.working || brief.news.length + brief.notes.length > 0;
+  const agenda = useAgenda(agendaDay, agendaDay);
+  const today = (agenda.days[0]?.events ?? []).filter(({ over }) => !over);
   const levels = [
+    agendaDay && {
+      name: "Agenda",
+      title: agenda.problem || today.length ? "O que tens hoje" : "Hoje não tens nada marcado",
+      seconds: 4 + 2 * today.length,
+      trail: { capability: "calendar", ids: [0] },
+      items: today.map((event, index) => <Event key={index} event={event} />),
+      notes: agenda.problem ? [agenda.problem] : [],
+    },
     hasNews && {
       name: "Notícias",
       title: "As notícias de hoje nas tuas áreas",
@@ -32,6 +43,7 @@ export default function Summary({ slot, hello, wait, brief, topics, onRate, onFo
       busy: brief.working,
       trail: { capability: "news", ids: brief.news.map(({ id }) => id) },
       items: brief.news.map((item) => <Article key={item.id} item={item} onRate={act(onRate)} />),
+      learned: true,
       notes: [...(brief.working ? ["A preparar as notícias…"] : []), ...brief.notes],
     },
   ].filter(Boolean);
@@ -115,7 +127,7 @@ export default function Summary({ slot, hello, wait, brief, topics, onRate, onFo
                 {note}
               </p>
             ))}
-            {!current.busy && <Topics topics={topics} onForget={act(onForget)} />}
+            {current.learned && !current.busy && <Topics topics={topics} onForget={act(onForget)} />}
           </section>
         ) : (
           <div className={`hello ${leaving ? "leaving" : ""}`}>

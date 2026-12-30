@@ -601,3 +601,23 @@ def test_nothing_is_spoken_after_stopping(site):
     site.script(answer)
     events = site.events("/api/messages", {"text": "olá", "aloud": True})[1]
     assert not any("say" in event for event in events)
+
+
+def test_agenda_for_the_page(site, monkeypatch):
+    def look(days="2027-03-01/2027-03-31"):
+        response, body = site.request("GET", f"/api/agenda/{days}")
+        return response.status, json.loads(body)
+
+    assert look() == (200, {"days": [], "problem": None})
+    monkeypatch.setattr(config, "CALENDAR_URL", "https://calendar.example/secret")
+    monkeypatch.setattr(web.agenda, "days", lambda first, last, now: [first.day, last.day])
+    assert look()[1]["days"] == [1, 31]
+    for wrong in ("", "2027-03-01", "2027-03-31/2027-03-01", "2027-01-01/2027-12-31", "a/b", "../../.env"):
+        assert look(wrong)[0] == 400
+
+    def fail(first, last, now):
+        raise web.agenda.AgendaError("the calendar cannot be read right now.")
+
+    monkeypatch.setattr(web.agenda, "days", fail)
+    assert look()[1] == {"days": [], "problem": "Não consegui ler o calendário."}
+    assert site.request("GET", "/api/agenda/2027-03-01/2027-03-31", Host="example.com")[0].status == 403
