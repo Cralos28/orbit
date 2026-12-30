@@ -24,7 +24,11 @@ friendly sentence. Do not say what you know or do not know.
 
 
 def build_system_prompt(now, memories):
-    """Build the prompt, listing the next days so the model does no date maths."""
+    """Build the prompt, listing the next days so the model does no date maths.
+
+    It must be the same from one message to the next: the model only skips what it has already read
+    when the start did not change. What changes goes at the end, in `build_reply_prompt`.
+    """
     today = now.date()
     next_days = "\n".join(
         f"- {describe_day(day)} = {day.isoformat()}"
@@ -74,14 +78,12 @@ Rules for tools:
 - If a tool returns an error, fix the arguments or explain the problem.
 
 When asked for the next step, answer in JSON. Examples:
-- "Avisa-me amanhã às cinco da tarde para ir ao ginásio" -> {{"tool": "{tools.REPLY}", "arguments": {{}}}}
+- "Avisa-me amanhã às cinco da tarde para ir ao ginásio" -> {{"tool": "{tools.REPLY}"}}
 - "Fica a saber que sou vegetariano" -> {{"tool": "save_memory", "arguments": {{"content": "É vegetariano"}}}}
 - "Esquece que sou vegetariano", with "É vegetariano (id 52)" -> {{"tool": "delete_memories", "arguments": {{"memory_ids": ["É vegetariano (id 52)"]}}}}
-- "Esquece que sou vegetariano", with no saved fact about that -> {{"tool": "{tools.REPLY}", "arguments": {{}}}}
+- "Esquece que sou vegetariano", with no saved fact about that -> {{"tool": "{tools.REPLY}"}}
 - "São 3 camisolas a 19,90, quanto dá?" -> {{"tool": "calculate", "arguments": {{"expression": "3*19.90"}}}}
-{weather}{web}- "Que dia cansativo" -> {{"tool": "{tools.REPLY}", "arguments": {{}}}}
-
-Right now it is {describe_day(today)}, {now:%H:%M}."""
+{weather}{web}- "Que dia cansativo" -> {{"tool": "{tools.REPLY}"}}"""
 
 
 def build_reply_prompt(question, results, memories, now):
@@ -106,7 +108,8 @@ def build_reply_prompt(question, results, memories, now):
     )
     remark = "" if results or "?" in question else ONLY_A_REMARK
     reminder = NO_REMINDERS if ASKED_FOR_REMINDER.search(question) else ""
-    return f"""Now write the answer to the user's last message: plain text, no JSON.
+    return f"""Right now it is {describe_day(today)}, {now:%H:%M}.
+Now write the answer to the user's last message: plain text, no JSON.
 Tool results in this turn:
 {done}
 Days, only if the answer needs one:

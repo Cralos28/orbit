@@ -147,7 +147,7 @@ def test_actions_are_logged_including_refusals_and_errors(conn):
 
 def schema_options(conn):
     return {
-        option["properties"]["tool"]["const"]: option["properties"]["arguments"]
+        option["properties"]["tool"]["const"]: option["properties"].get("arguments")
         for option in tools.step_schema(conn)["anyOf"]
     }
 
@@ -158,6 +158,7 @@ def test_model_must_choose_every_parameter_or_reply(conn, monkeypatch):
     options = schema_options(conn)
     assert set(options) == {*tools.available(), tools.REPLY}
     assert options["get_weather"]["required"] == ["place", "day"]
+    assert options[tools.REPLY] is None  # Nothing else to write.
 
 
 def test_only_existing_memories_can_be_chosen_by_name(conn):

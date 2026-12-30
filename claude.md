@@ -30,6 +30,10 @@ The whole model goes to the graphics card (`FULL_GPU` in `.env`), because Ollama
 processor. If it does not fit, Ollama decides again. The page asks for it to be loaded when it opens or gets the
 focus, and it stays loaded for an hour (`KEEP_LOADED`).
 
+The model skips what it has already read only while the start of the request does not change. So the instructions stay the
+same during the day, the excerpts of old conversations go right before the message, the time goes only in the request for
+the answer, and the oldest messages leave in blocks of 10 and not one by one. Never put anything that changes often in the instructions.
+
 Answers appear as they are written, and can be stopped. Actions already done are kept.
 
 Old conversations are searched by the meaning of each message, and up to 3 excerpts go to the model. A small
@@ -196,18 +200,40 @@ v1.0.0 is released: chat, tasks, reminders, memories, confirmations, web page an
     59 of 62 sentences, median 2.1 s, and 4.7 s before. It writes 49 tokens per second, and 16 before. Three answers took
     8 s instead of 30 s: the card worked at 83% instead of 32%, and the processor at 32% instead of 63%. It fills
     3.9 of the 4 GB of the card, so games and other programs that use it may slow down.
+15. ~~**Do not read the same text again**~~ (done): in a long conversation a short answer took 2.3 s, mostly
+    reading what the model had already read. Now it takes 1.2 s, or 2.1 s when a block of old messages leaves, once every
+    5 messages. `qwen3.5:4b`: 59 of 62 sentences, as before, and median 1.5 s instead of 2.1 s. The time was first
+    tried in a message of its own, before the question: the model then missed facts from old conversations. On battery
+    Windows limits the card, and everything takes about 60% longer: do not compare times measured like that.
+
+Looked into on 2026-12-30, and left as it is:
+
+- **Letting the model think before it chooses**: it used 600 tokens on "Qual é a capital da Noruega?" without finishing.
+- **Shorter vectors** (256 numbers instead of 768): useless conversations went from 16 to 24.
+- **Another way of storing the conversations**: a controlled study (arXiv 2606.29914) found that searching the original
+  text is as good as Mem0, which costs 50 times more. The search takes 0.02 s with 1000 conversations, 0.2 s with
+  10 000 and 1.1 s with 50 000. Keep the vectors in memory, or use `sqlite-vec`, only when it gets near 10 000.
 
 Not to copy from OpenJarvis, compared on 2026-12-28: its web server confirms actions by itself, and its email agent lets
 the model decide which actions need no approval.
 
-**v3**:
+Not to copy from ASNO AI (asno.io), a paid Brazilian "Jarvis" in the cloud, compared on 2026-12-30 by reading its site, without
+using it: WhatsApp, because the conversations leave the house; Home Assistant open to the internet, with its token
+on their servers; and automations that act without confirmation. The ideas worth taking are in v3 and on hold.
 
-1. **Home Assistant**: read states and control devices through the REST API. Only devices on an allowlist; token in `.env`.
+**v3**, in this order. Carlos wants the voice first and the house last:
+
+1. **Voice** in European Portuguese, activated by "Hey Orbit". The conversation goes on without repeating the name, and
+   Orbit stops listening to it after a silence.
 2. **Login and profiles**: Carlos controls everything, his brother only his own room. Permissions
    are checked in code, not in the prompt.
 3. **Move to the Raspberry Pi**: Docker, automatic start, database backups and a plan for when
    the PC is off.
-4. **Voice** in European Portuguese, activated by "Hey Orbit".
+4. **Home Assistant**: read states and control devices through the REST API, inside the home network. Token in `.env`.
+   1. Read states and turn lights and sockets on and off. Carlos picks by hand the devices Orbit can see: the others never
+      reach the model, which also keeps the prompt short.
+   2. Locks and alarms always ask for confirmation, in code.
+   3. Later, the devices as points of Orbit, instead of a separate 3D map of the house.
 
 **On hold**, until Carlos decides if they still fit:
 
@@ -217,4 +243,6 @@ the model decide which actions need no approval.
   read only and look only at unread emails of the last 24 hours. Carlos can say "never suggest this". Everything runs
   on the local model. Emails are written by strangers, like web pages: their text must never cause an action. Orbit
   never sends or deletes. Outlook and Hotmail need OAuth2: Microsoft no longer accepts app passwords.
+- **Read a PDF or a photo** given on the page, on the local model. Its text may hold orders, like a web page. Check first
+  how well `qwen3.5:4b` reads images, and if they fit in the graphics card.
 - **Reminders by subject**: say something saved when its subject comes up in the conversation.

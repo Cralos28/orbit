@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from math import ceil
 from pathlib import Path
 
 SCHEMA = """
@@ -121,7 +122,15 @@ def save_exchange(conn, question, answer):
 
 
 def recent_messages(conn, limit):
-    """Return the last `limit` visible messages, oldest first."""
+    """Return the last visible messages, oldest first: `limit` at most, and more than half of it.
+
+    The oldest leave in blocks. If one left with each message, the start of the conversation would
+    always be different, and the model would have to read all of it again.
+    """
+    total = conn.execute(f"SELECT COUNT(*) FROM messages WHERE {VISIBLE}").fetchone()[0]
+    block = max(2, limit // 4 * 2)  # Even, so that a question stays with its answer.
+    if total > limit:
+        limit = max(0, total - ceil((total - limit) / block) * block)
     rows = conn.execute(
         f"SELECT role, content FROM messages WHERE {VISIBLE} ORDER BY id DESC LIMIT ?",
         (limit,),

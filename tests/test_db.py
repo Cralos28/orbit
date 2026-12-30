@@ -28,6 +28,20 @@ def test_limit_keeps_latest_messages_in_order(tmp_path):
     conn.close()
 
 
+def test_the_conversation_keeps_its_start_for_some_messages(tmp_path):
+    conn = db.connect(tmp_path / "orbit.db")
+    starts, sizes = [], []
+    for n in range(20):
+        db.save_exchange(conn, f"q{n}", f"a{n}")
+        recent = db.recent_messages(conn, 8)
+        assert recent[-1]["content"] == f"a{n}"
+        starts.append(recent[0]["content"])
+        sizes.append(len(recent))
+    assert starts[:8] == ["q0", "q0", "q0", "q0", "q2", "q2", "q4", "q4"]
+    assert set(sizes[3:]) == {6, 8}
+    conn.close()
+
+
 def test_failed_save_leaves_nothing_behind(tmp_path):
     conn = db.connect(tmp_path / "orbit.db")
     with pytest.raises(sqlite3.IntegrityError):

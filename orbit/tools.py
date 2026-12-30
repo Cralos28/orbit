@@ -301,25 +301,21 @@ def step_schema(conn, left_out=()):
         del parameters["delete_memories"]
     for name in left_out:
         parameters.pop(name, None)
-    parameters[REPLY] = {}
+    choices = [
+        _object({"tool": {"const": name}, "arguments": _object(properties)})
+        for name, properties in parameters.items()
+    ]
+    # Most messages end here, so it is as short as possible to write.
+    choices.append(_object({"tool": {"const": REPLY}}))
+    return {"anyOf": choices}
+
+
+def _object(properties):
     return {
-        "anyOf": [
-            {
-                "type": "object",
-                "properties": {
-                    "tool": {"const": name},
-                    "arguments": {
-                        "type": "object",
-                        "properties": properties,
-                        "required": list(properties),
-                        "additionalProperties": False,
-                    },
-                },
-                "required": ["tool", "arguments"],
-                "additionalProperties": False,
-            }
-            for name, properties in parameters.items()
-        ]
+        "type": "object",
+        "properties": properties,
+        "required": list(properties),
+        "additionalProperties": False,
     }
 
 

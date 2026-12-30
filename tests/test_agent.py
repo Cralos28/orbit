@@ -1,5 +1,6 @@
 import json
 import re
+from datetime import datetime
 from types import SimpleNamespace
 
 import httpx
@@ -102,7 +103,7 @@ def test_repeated_call_runs_once_and_loop_stops(conn):
     assert len(cards) == 1
 
 
-@pytest.mark.parametrize("text", ["", "not json", "[]", '{"tool": "reply"}'])
+@pytest.mark.parametrize("text", ["", "not json", "[]", '{"tool": "save_memory"}'])
 def test_invalid_step_gives_up(conn, text):
     assert ask(FakeClient(text), conn, "olá", no) == agent.GAVE_UP
 
@@ -338,3 +339,24 @@ def test_a_plain_answer_uses_nothing(conn):
     screen = Screen(no)
     screen.show_use = lambda capability, ids: pytest.fail("nothing was used")
     agent.ask(FakeClient(step("reply"), "Olá!"), conn, "Olá", screen)
+
+
+def test_the_next_message_starts_with_what_the_model_already_read(conn, monkeypatch):
+    class Clock(datetime):
+        minute_now = 0
+
+        @classmethod
+        def now(cls):
+            return cls(2026, 12, 30, 15, cls.minute_now)
+
+    monkeypatch.setattr(agent, "datetime", Clock)
+    client = FakeClient(step("reply"), "Oslo.", step("reply"), "Estocolmo.")
+    ask(client, conn, "Capital da Noruega?", no)
+    Clock.minute_now = 7
+    ask(client, conn, "E da Suécia?", no)
+
+    before, _, after, reply = client.requests
+    assert after[: len(before)] == before
+    assert [m["content"] for m in after[1:]] == ["Capital da Noruega?", "Oslo.", "E da Suécia?"]
+    assert reply[: len(after)] == after
+    assert "15:07" in reply[-1]["content"]

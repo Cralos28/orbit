@@ -2,13 +2,21 @@ from datetime import datetime
 
 import pytest
 
-from orbit.prompt import NO_REMINDERS, ONLY_A_REMARK, build_reply_prompt, build_system_prompt
+from orbit.prompt import (
+    NO_REMINDERS,
+    ONLY_A_REMARK,
+    build_reply_prompt,
+    build_system_prompt,
+)
 
 
 def test_prompt_has_today_and_next_friday_across_new_year():
     prompt = build_system_prompt(datetime(2026, 12, 27, 18, 5), "")
     assert "Today is domingo, 27 de dezembro de 2026 = 2026-12-27." in prompt
-    assert prompt.endswith("Right now it is domingo, 27 de dezembro de 2026, 18:05.")
+    # The time is apart: with it here, the model would read everything again every minute.
+    assert prompt == build_system_prompt(datetime(2026, 12, 27, 18, 6), "")
+    reply = build_reply_prompt("Que horas são?", [], [], datetime(2026, 12, 27, 18, 5))
+    assert reply.startswith("Right now it is domingo, 27 de dezembro de 2026, 18:05.")
     assert "- sexta-feira, 1 de janeiro de 2027 = 2027-01-01" in prompt
     assert "- domingo, 3 de janeiro de 2027" in prompt
 

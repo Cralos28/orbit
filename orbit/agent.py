@@ -130,7 +130,8 @@ class Turn:
             step = "".join(self._chat(STEP_OPTIONS, tools.step_schema(self.conn, left_out)))
             try:
                 choice = json.loads(step)
-                name, arguments = choice["tool"], tools.read_ids(choice["arguments"])
+                name = choice["tool"]
+                arguments = {} if name == tools.REPLY else tools.read_ids(choice["arguments"])
             except (ValueError, KeyError, TypeError):
                 break
             if name == tools.REPLY:
