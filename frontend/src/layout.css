@@ -131,6 +131,23 @@ form .microphone { padding: 0; }
 @keyframes arrive { from { opacity: 0; transform: translateY(22px); } }
 @keyframes leave { to { opacity: 0; transform: translateY(-26px); } }
 
+/* The settings, over the page */
+.app > .settings { position: fixed; width: min(44rem, 100% - 2rem); max-height: min(46rem, 100dvh - 2rem); padding: 0 1.5rem 1.5rem; border: 1px solid var(--line); border-radius: 1.2rem; background: var(--background); color: var(--text); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.settings::backdrop { background: rgb(0 0 0 / 0.55); }
+.settings .top { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.1rem 0 0.75rem; background: var(--background); }
+.settings h2 { font-size: 1.4rem; line-height: 1.2; font-weight: 600; }
+.settings .find { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 1rem 0; }
+.settings .find input { flex: 1 1 12rem; }
+.settings input { min-height: 2.75rem; padding: 0 1rem; border-color: var(--line); border-radius: 1.4rem; }
+.settings button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.settings li { display: flex; align-items: center; gap: 1rem; padding: 0.75rem 0; border-top: 1px solid var(--line); }
+.settings .names { flex: 1; }
+.settings .names input { width: 100%; }
+.settings .names small { padding: 0.3rem 1rem 0; overflow-wrap: anywhere; }
+.settings .error { color: var(--problem); }
+.settings [role="switch"] { flex: none; appearance: none; width: 3.2rem; min-height: 0; height: 1.9rem; padding: 0; border-radius: 1rem; background: radial-gradient(circle, var(--muted) 0.6rem, transparent 0.65rem) -0.65rem 0 no-repeat var(--surface); cursor: pointer; transition: background-position 0.15s; }
+.settings [role="switch"]:checked { border-color: var(--accent); background: radial-gradient(circle, var(--on-accent) 0.6rem, transparent 0.65rem) 0.65rem 0 no-repeat var(--accent); }
+
 .problem {
   align-self: center;
   max-width: min(40rem, 100% - 2rem);
@@ -169,6 +186,7 @@ button:disabled { opacity: 0.55; cursor: default; }
   .beside .slot { flex: 0 0 32%; }
   .level { margin-top: 0; padding: 0 1.5rem; }
   .steps > button { flex: 1; }
+  .app > .settings { padding: 0 1rem 1rem; }
 }
 
 @media (max-width: 1000px) {

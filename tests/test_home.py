@@ -206,6 +206,105 @@ def test_the_file_of_the_devices(tmp_path, capsys, text, found, problem):
     assert problem in said if problem else not said
 
 
+@pytest.fixture
+def chooser(house, monkeypatch):
+    """The house, with the devices saved in a file and the answer of Home Assistant about which belong together."""
+    config.save_devices(dict(NAMES))
+    house.states["switch.quarto_suave"] = device("switch.quarto_suave", "on", "Transições suaves")
+    house.states["sensor.x"] = device("sensor.x", "3", "Uso interno")
+    owners = [[LAMP, "a"], ["switch.quarto_suave", "a"], [SOCKET, "b"], [TV, "c"], ["lock.casa", None]]
+    plain = house.request
+    monkeypatch.setattr(
+        home, "_request", lambda method, path, body=None: owners if path == "template" else plain(method, path, body)
+    )
+    return house
+
+
+def saved():
+    return json.loads(config.HOME_FILE.read_text("utf-8"))
+
+
+def test_the_user_sees_everything_and_first_what_matters(chooser):
+    listed = home.everything()
+    assert [item["device"] for item in listed][:3] == [LAMP, SOCKET, "switch.quarto_suave"]
+    found = {item["device"]: item for item in listed}
+    assert found[LAMP] == {
+        "device": LAMP,
+        "title": "Hue 1",
+        "name": "Luz do quarto",
+        "state": "ligado, com 80% de brilho",
+        "controlled": True,
+        "useful": True,
+    }
+    assert found["lock.casa"]["name"] is None and not found["lock.casa"]["controlled"]
+    # The setting of a lamp is not a socket. A door that was chosen matters, although other sensors do not.
+    assert {name for name, item in found.items() if not item["useful"]} == {"switch.quarto_suave", "sensor.x"}
+
+
+def test_every_switch_is_shown_when_home_assistant_does_not_tell_them_apart(house, monkeypatch):
+    plain = house.request
+
+    def request(method, path, body=None):
+        if path == "template":
+            raise home.HomeError("refused")
+        return plain(method, path, body)
+
+    monkeypatch.setattr(home, "_request", request)
+    assert all(item["useful"] for item in home.everything() if item["device"].startswith("switch."))
+
+
+def test_a_chosen_device_that_is_gone_can_still_be_removed(chooser):
+    del chooser.states[TV]
+    found = {item["device"]: item for item in home.everything()}
+    assert found[TV]["state"] == "não existe no Home Assistant" and found[TV]["useful"]
+    home.choose(TV, "Televisão")
+    home.choose(TV, None)
+    assert TV not in saved()
+
+
+def test_the_choice_is_saved_and_used_at_once(conn, chooser):
+    home.choose("lock.casa", "  Porta   da rua ")
+    home.choose(LAMP, None)
+    assert saved() == config.HOME_DEVICES == config.read_devices(config.HOME_FILE)
+    assert saved()["lock.casa"] == "Porta da rua" and LAMP not in saved()
+    seen = run(conn, "see_home", {})
+    assert "- Porta da rua: trancado" in seen and "Luz do quarto" not in seen
+    assert run(conn, "control_home", order("Luz do quarto")).startswith("Error")
+    assert [path.name for path in config.HOME_FILE.parent.glob("home.*")] == ["home.json"]
+
+
+@pytest.mark.parametrize(
+    "chosen, name, problem",
+    [
+        ("lock.casa", "tv DA sala", "Já há"),
+        (LAMP, "Tomada", "Já há"),
+        ("lock.casa", "  ", "letras"),
+        ("lock.casa", "a" * 61, "letras"),
+        ("lock.casa", "Outro aparelho", "esse nome"),
+        ("light.nova", "Nova", "já não existe"),
+    ],
+)
+def test_choices_that_are_refused(chooser, chosen, name, problem):
+    with pytest.raises(home.Refused, match=problem):
+        home.choose(chosen, name)
+    assert saved() == config.HOME_DEVICES == NAMES
+
+
+def test_there_is_a_limit_of_devices(chooser, monkeypatch):
+    monkeypatch.setattr(home, "MAX_DEVICES", len(NAMES))
+    with pytest.raises(home.Refused, match="Só posso"):
+        home.choose("lock.casa", "Porta da rua")
+    home.choose(LAMP, "Candeeiro")  # Changing a name is still possible.
+    assert saved()[LAMP] == "Candeeiro"
+
+
+def test_a_file_with_a_mistake_is_not_replaced(chooser):
+    config.HOME_FILE.write_text('{"light.a": "Luz",}', "utf-8")
+    with pytest.raises(home.Refused, match="erro"):
+        home.choose(LAMP, "Luz")
+    assert config.HOME_FILE.read_text("utf-8") == '{"light.a": "Luz",}'
+
+
 def test_the_example_can_be_read():
     assert config._devices(config.ROOT / "home.example.json")
 

@@ -4,6 +4,7 @@ Only lights and sockets can be turned on and off. The other devices can only be 
 """
 
 import re
+import threading
 
 import httpx
 
@@ -20,6 +21,13 @@ NOW, LATER = "agora", "mais tarde"
 # Without this choice, asked for a lamp that does not exist, the model turned on everything else.
 NOT_LISTED = "outro aparelho"
 NO_CONNECTION = "unavailable"
+# What the user may want Orbit to know, in the order of the settings. The rest of Home Assistant is mostly internal.
+USEFUL = ("light", "switch", "media_player", "vacuum", "climate", "fan", "cover", "lock", "person")
+# The device that each of these belongs to. Home Assistant answers with the text of this template, which is JSON.
+OWNERS = (
+    "[{% for s in states if s.domain in " + str(list(USEFUL)) + " %}"
+    "{{ [s.entity_id, device_id(s.entity_id)] | tojson }}{{ ',' if not loop.last }}{% endfor %}]"
+)
 
 ROOMS = {
     stem(room)
@@ -41,6 +49,9 @@ STATES = {
     "closed": "fechado",
     "locked": "trancado",
     "unlocked": "destrancado",
+    "docked": "na base",
+    "cleaning": "a aspirar",
+    "returning": "a voltar à base",
     "unknown": "estado desconhecido",
     NO_CONNECTION: "sem ligação",
 }
@@ -53,9 +64,90 @@ class HomeError(Exception):
     """The house could not be read or changed."""
 
 
+class Refused(Exception):
+    """A choice of the user that cannot be saved, explained in Portuguese."""
+
+
+_choosing = threading.Lock()
+
+
 def devices():
     """Return the name of each chosen device, without asking Home Assistant."""
     return dict(list(config.HOME_DEVICES.items())[:MAX_DEVICES]) if config.HOME_ASSISTANT_TOKEN else {}
+
+
+def everything():
+    """Return all that Home Assistant has, for the user to choose from. The model never sees this."""
+    states, chosen = _request("GET", "states"), devices()
+    try:
+        found = {item["entity_id"]: item for item in states}
+        inner = _inner_switches()
+        listed = [_describe(device, found.get(device), chosen.get(device), inner) for device in {**found, **chosen}]
+    except (AttributeError, KeyError, TypeError):
+        raise HomeError("Home Assistant gave an answer that cannot be read.") from None
+    return sorted(listed, key=lambda item: (_order(item["device"]), item["title"].lower(), item["device"]))
+
+
+def choose(device, name):
+    """Let Orbit know a device by this name or, without a name, stop knowing it."""
+    with _choosing:
+        try:
+            # Read again, because the user may have changed the file by hand.
+            chosen = config.read_devices(config.HOME_FILE)
+        except ValueError as error:
+            raise Refused(str(error)) from None
+        if name is None:
+            chosen.pop(device, None)
+        else:
+            name = " ".join(name.split())
+            _check(device, name, chosen)
+            chosen[device] = name
+        try:
+            config.save_devices(chosen)
+        except OSError:
+            raise Refused(f"Não consegui gravar o ficheiro {config.HOME_FILE.name}.") from None
+
+
+def _check(device, name, chosen):
+    if not 0 < len(name) <= config.MAX_DEVICE_NAME:
+        raise Refused(f"O nome precisa de ter entre 1 e {config.MAX_DEVICE_NAME} letras.")
+    if name.lower() == NOT_LISTED:
+        raise Refused("Não posso usar esse nome. Escolhe outro.")
+    if name.lower() in {other.lower() for known, other in chosen.items() if known != device}:
+        raise Refused(f"Já há um dispositivo chamado “{name}”. Dá-lhe outro nome.")
+    if device in chosen:
+        return
+    if len(chosen) >= MAX_DEVICES:
+        raise Refused(f"Só posso conhecer {MAX_DEVICES} dispositivos. Tira o acesso a outro primeiro.")
+    if device not in {found.get("entity_id") for found in _request("GET", "states")}:
+        raise Refused("Esse dispositivo já não existe no Home Assistant.")
+
+
+def _describe(device, found, name, inner):
+    title = (found or {}).get("attributes", {}).get("friendly_name") or name or device
+    return {
+        "device": device,
+        "title": _shorten(title, config.MAX_DEVICE_NAME),
+        "name": name,  # None while Orbit does not know it.
+        "state": _state(found),
+        "controlled": device.split(".")[0] in CONTROLLED,
+        "useful": bool(name) or (device.split(".")[0] in USEFUL and device not in inner),
+    }
+
+
+def _order(device):
+    kind = device.split(".")[0]
+    return USEFUL.index(kind) if kind in USEFUL else len(USEFUL)
+
+
+def _inner_switches():
+    """Return the switches that are only a setting of a lamp, a vacuum or another device, such as "do not disturb"."""
+    try:
+        owners = dict(_request("POST", "template", {"template": OWNERS}))
+    except (HomeError, TypeError, ValueError):
+        return set()  # Only an administrator may ask this. Without it, all the switches are shown.
+    others = {owner for device, owner in owners.items() if owner and not device.startswith("switch.")}
+    return {device for device, owner in owners.items() if device.startswith("switch.") and owner in others}
 
 
 def controlled():

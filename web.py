@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import httpx
 from ollama import Client, ResponseError
 
-from orbit import agenda, config, db, listen, llm, meaning, network, suggest, summary, taste, tools, voice
+from orbit import agenda, config, db, home, listen, llm, meaning, network, suggest, summary, taste, tools, voice
 from orbit.agent import Interface, ask, explain_error
 from orbit.brief import Brief, day_of
 from orbit.speech import Sentences
@@ -27,10 +27,13 @@ MAX_BODY = 20_000
 MAX_TEXT = 4_000
 MAX_SAID = 1_000
 MAX_NAME = 100  # Of a conversation of Home Assistant.
+MAX_ID = 255  # Of a device of Home Assistant.
 MAX_DAYS = 45  # Of the calendar, in one request. A month takes up to six weeks.
 HEALTH_SECONDS = 3
 BUSY = "Ainda estou a tratar do pedido anterior. Tenta daqui a pouco."
 TOO_LATE = "Esperei demasiado por essa resposta. Não apaguei nada."
+NO_HOUSE_TOKEN = "Falta o token do Home Assistant. Cola-o em HOME_ASSISTANT_TOKEN, no ficheiro .env, e reinicia o Orbit."
+NO_HOUSE = "Não consegui ler o Home Assistant. Confirma que está ligado e que o token no ficheiro .env está certo."
 # Built from `frontend/` with `npm run build`.
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -174,6 +177,15 @@ class Session:
             return {"days": agenda.days(first, last, datetime.now()), "problem": None}
         except agenda.AgendaError:
             return {"days": [], "problem": "Não consegui ler o calendário."}
+
+    def house(self):
+        """Return all the devices, for the user to choose. This is for the page: the model does not see it."""
+        if not config.HOME_ASSISTANT_TOKEN:
+            return {"devices": [], "most": home.MAX_DEVICES, "problem": NO_HOUSE_TOKEN}
+        try:
+            return {"devices": home.everything(), "most": home.MAX_DEVICES, "problem": None}
+        except home.HomeError:
+            return {"devices": [], "most": home.MAX_DEVICES, "problem": NO_HOUSE}
 
     def rate_news(self, news_id, interesting):
         conn = db.connect(self.db_path)
@@ -382,6 +394,8 @@ class Handler(BaseHTTPRequestHandler):
             if days is None:
                 return self._send_json(400, {"error": "Pedido inválido."})
             return self._send_json(200, self.server.session.agenda(*days))
+        if self.path == "/api/house":
+            return self._send_json(200, self.server.session.house())
         if self.path == "/api/health":
             return self._send_json(200, self.server.session.health())
         if self.path not in FILES:
@@ -421,6 +435,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send_json(400, {"error": "Pedido inválido."})
                 session.forget_topic(topic)
                 return self._send_json(200, session.state())
+            if self.path == "/api/house":
+                return self._choose_device(body.get("device"), body.get("name"))
             if self.path == "/api/suggestion":
                 return self._send_json(200, session.suggest())
             if self.path == "/api/suggestion/answer":
@@ -448,6 +464,18 @@ class Handler(BaseHTTPRequestHandler):
                 409, {"error": "Esta confirmação já não é válida. Nada mais foi apagado."}
             )
         self._send_json(404, {"error": "Não encontrado."})
+
+    def _choose_device(self, device, name):
+        """Save a name, or take the device away from Orbit when there is none."""
+        if not isinstance(device, str) or not 0 < len(device) <= MAX_ID or not isinstance(name, (str, type(None))):
+            return self._send_json(400, {"error": "Pedido inválido."})
+        try:
+            home.choose(device, name)
+        except home.Refused as error:
+            return self._send_json(400, {"error": str(error)})
+        except home.HomeError:
+            return self._send_json(502, {"error": NO_HOUSE})
+        self._send_json(200, {"name": config.HOME_DEVICES.get(device)})
 
     def _may_assist(self):
         """Tell whether the request has the token of Home Assistant, and refuse it if not.

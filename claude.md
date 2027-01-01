@@ -102,6 +102,8 @@ answered by the next message of the same conversation, and only a clear "sim" ac
 
 Orbit sees the house and turns lights and sockets on and off through the REST API of Home Assistant, only if
 `HOME_ASSISTANT_TOKEN` is in `.env`. It only knows the devices in `home.json`, by the names written there: the code throws the others away.
+The user chooses them in "Definições", on the page, which lists all that Home Assistant has and writes that file. Nothing is known until it is
+turned on there, at most 30 devices are, and a choice is used at once. Switches that are only a setting of another device are shown last.
 After each order the code reads the state again and says what really happened. Nothing can be scheduled.
 The model must be able to pick a device that cannot be controlled, "outro aparelho" and "mais tarde", which the code refuses.
 Without them, asked for a lamp that does not exist, it turned on everything else. The code then keeps only the devices
@@ -144,7 +146,7 @@ by name, because it mixed up their numbers.
 - `web.py`: local web server, using only the standard library. It answers only its own page
 - `frontend/`: the web page, in React with Vite and plain JavaScript. Theme colours are in
   `frontend/src/theme.css`, Orbit is drawn in
-  `frontend/src/drawing.js`, the conversation is `frontend/src/Chat.jsx`, the calendar is `frontend/src/Agenda.jsx` and the summary of the day is `frontend/src/Summary.jsx`.
+  `frontend/src/drawing.js`, the conversation is `frontend/src/Chat.jsx`, the calendar is `frontend/src/Agenda.jsx`, the settings are `frontend/src/Settings.jsx` and the summary of the day is `frontend/src/Summary.jsx`.
   The microphone and the sound are in `frontend/src/voice.js` and `frontend/public/microphone.js`. Node is only needed to build it
 - `static/`: the built page, served by `web.py`. Never edit it by hand; commit it with `frontend/`,
   so the Raspberry Pi does not need Node
@@ -168,7 +170,7 @@ by name, because it mixed up their numbers.
 - `orbit/calculator.py`: sums, without ever running Python code
 - `orbit/agenda.py`: reads the calendar, and finds the events of some days or with some words
 - `orbit/search.py`: web search, asking SearXNG
-- `orbit/home.py`: the chosen devices of the house, and turning lights and sockets on and off
+- `orbit/home.py`: the devices of the house, choosing which ones Orbit knows, and turning lights and sockets on and off
 - `infra/`: starting everything, Docker and the settings of the services. See `infra/README.md`
 - `infra/home_assistant/`: the integration that Home Assistant runs. It only passes messages, so the rules stay in Orbit
 - `orbit/voice.py`: the models of the voice, from sound to text and from text to sound

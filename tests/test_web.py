@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 import web
-from orbit import config, db, news, voice
+from orbit import config, db, home, news, voice
 
 
 CARD = {"label": "Memória guardada", "text": "Gosta de chá"}
@@ -714,3 +714,46 @@ def test_home_assistant_is_told_about_errors(site, assist):
     site.script(fail)
     status, answer = assist()
     assert status == 200 and "Ollama" in answer["answer"]
+
+
+@pytest.fixture
+def house(monkeypatch):
+    lamp = {"entity_id": "light.a", "state": "on", "attributes": {"friendly_name": "Hue 1"}}
+    monkeypatch.setattr(config, "HOME_ASSISTANT_TOKEN", "secret")
+    monkeypatch.setattr(home, "_request", lambda method, path, body=None: [lamp] if path == "states" else [])
+
+
+def test_the_page_chooses_the_devices(site, house):
+    listed = json.loads(site.request("GET", "/api/house")[1])
+    assert listed["problem"] is None and listed["most"] == home.MAX_DEVICES
+    assert [(item["device"], item["name"]) for item in listed["devices"]] == [("light.a", None)]
+    assert "home" not in json.loads(site.request("GET", "/api/state")[1])["capabilities"]
+    assert site.post("/api/house", {"device": "light.a", "name": " Luz "}) == (200, {"name": "Luz"})
+    assert "home" in json.loads(site.request("GET", "/api/state")[1])["capabilities"]
+    status, answer = site.post("/api/house", {"device": "light.b", "name": "Outra"})
+    assert status == 400 and "não existe" in answer["error"]
+    assert site.post("/api/house", {"device": "light.a", "name": None}) == (200, {"name": None})
+    assert config.HOME_DEVICES == {}
+
+
+@pytest.mark.parametrize("body", [{}, {"device": 1}, {"device": ""}, {"device": "a" * 256}, {"device": "a", "name": 1}])
+def test_invalid_choices_of_devices(site, house, body):
+    assert site.post("/api/house", body) == (400, {"error": "Pedido inválido."})
+
+
+def test_problems_with_the_house_are_explained(site, house, monkeypatch):
+    def refuse(*args):
+        raise home.HomeError("off")
+
+    monkeypatch.setattr(home, "_request", refuse)
+    assert json.loads(site.request("GET", "/api/house")[1])["problem"] == web.NO_HOUSE
+    assert site.post("/api/house", {"device": "light.a", "name": "Luz"}) == (502, {"error": web.NO_HOUSE})
+    monkeypatch.setattr(config, "HOME_ASSISTANT_TOKEN", "")
+    assert json.loads(site.request("GET", "/api/house")[1])["problem"] == web.NO_HOUSE_TOKEN
+
+
+def test_other_sites_cannot_choose_devices(site, house):
+    body = {"device": "light.a", "name": "Luz"}
+    assert site.request("POST", "/api/house", body, Origin="http://other.example")[0].status == 403
+    assert site.request("GET", "/api/house", Host="other.example")[0].status == 403
+    assert config.HOME_DEVICES == {}

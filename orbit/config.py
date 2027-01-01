@@ -8,6 +8,7 @@ from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
+MAX_DEVICE_NAME = 60
 
 
 
@@ -17,23 +18,38 @@ def _address(name, default=""):
     return address.replace("//localhost", "//127.0.0.1")
 
 
-def _devices(path):
-    """Read the devices of the house. With a mistake in the file, Orbit works without them and says why."""
+def read_devices(path):
+    """Read the chosen devices of the house. A mistake in the file is a ValueError, explained to the user."""
     if not path.exists():
         return {}
     try:
         found = json.loads(path.read_text(encoding="utf-8-sig"))
     except ValueError as error:
-        print(f"O ficheiro {path.name} tem um erro, por isso não vejo a casa: {error}")
-        return {}
+        raise ValueError(f"O ficheiro {path.name} tem um erro, por isso não vejo a casa: {error}") from None
     names = list(found.values()) if isinstance(found, dict) else [None]
-    if not all(isinstance(name, str) and 0 < len(name.strip()) <= 60 for name in names):
-        print(f"No ficheiro {path.name}, cada dispositivo precisa de um nome curto. Vê o home.example.json.")
-        return {}
+    if not all(isinstance(name, str) and 0 < len(name.strip()) <= MAX_DEVICE_NAME for name in names):
+        raise ValueError(f"No ficheiro {path.name}, cada dispositivo precisa de um nome curto. Vê o home.example.json.")
     if len({name.strip().lower() for name in names}) < len(names):
-        print(f"No ficheiro {path.name} há dois dispositivos com o mesmo nome, por isso não vejo a casa.")
-        return {}
+        raise ValueError(f"No ficheiro {path.name} há dois dispositivos com o mesmo nome, por isso não vejo a casa.")
     return {device.strip(): name.strip() for device, name in found.items()}
+
+
+def _devices(path):
+    """Read the devices when Orbit starts. With a mistake in the file, it works without them and says why."""
+    try:
+        return read_devices(path)
+    except ValueError as error:
+        print(error)
+        return {}
+
+
+def save_devices(devices):
+    """Write the chosen devices. They are used at once, and the file is never left half written."""
+    global HOME_DEVICES
+    unfinished = HOME_FILE.with_suffix(".tmp")
+    unfinished.write_text(json.dumps(devices, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    unfinished.replace(HOME_FILE)
+    HOME_DEVICES = devices
 
 
 OLLAMA_HOST = _address("OLLAMA_HOST", "http://127.0.0.1:11434")
@@ -64,8 +80,9 @@ ASSIST_TOKEN = os.getenv("ASSIST_TOKEN", "").strip()
 # Home Assistant, where Orbit sees and controls the house. Off without the token, which works as a password.
 HOME_ASSISTANT_URL = _address("HOME_ASSISTANT_URL", "http://127.0.0.1:8123")
 HOME_ASSISTANT_TOKEN = os.getenv("HOME_ASSISTANT_TOKEN", "").strip()
-# The only devices that Orbit knows: how Home Assistant calls each one, and how the user does.
-HOME_DEVICES = _devices(ROOT / "home.json")
+# The only devices that Orbit knows: how Home Assistant calls each one, and how the user does. Chosen on the page.
+HOME_FILE = ROOT / "home.json"
+HOME_DEVICES = _devices(HOME_FILE)
 # News in the morning summary. Off by default, because it asks a few sites for their articles.
 NEWS_ENABLED = os.getenv("NEWS_ENABLED", "false").strip().lower() == "true"
 # The voice is on if its models are here. `python infra/voice.py` downloads them.

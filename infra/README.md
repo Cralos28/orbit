@@ -43,9 +43,9 @@ This works on the page, by voice and in Assist.
 1. In Home Assistant, open your profile, Security, "Long-lived access tokens" and create one. Treat it like a password:
    whoever has it can control the house.
 2. In `.env`, paste it in `HOME_ASSISTANT_TOKEN`, and check `HOME_ASSISTANT_URL`.
-3. Copy `home.example.json` to `home.json` and write the devices Orbit may know: on the left how Home Assistant calls each
-   one, from Settings, "Devices & services", "Entities", and on the right the name you use. The fewer, the better.
-4. Restart Orbit.
+3. Restart Orbit.
+4. On its page, open "Definições", turn on the devices Orbit may know and give each one the name you use. The fewer, the
+   better. The choices are saved in `home.json`, which can also be written by hand, as in `home.example.json`.
 
 Orbit turns on and off only what starts with `light.` or `switch.`, without asking. It can only read the others. Do not
 choose a socket that is dangerous to turn on or off by mistake.

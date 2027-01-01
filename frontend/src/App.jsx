@@ -5,6 +5,7 @@ import Agenda from "./Agenda.jsx";
 import { doingOf } from "./capabilities.js";
 import Chat from "./Chat.jsx";
 import Network from "./Network.jsx";
+import Settings from "./Settings.jsx";
 import { recall, remember } from "./storage.js";
 import Summary from "./Summary.jsx";
 import Voice from "./voice.js";
@@ -43,6 +44,7 @@ export default function App() {
   const [now, setNow] = useState(() => new Date());
   const [summary, setSummary] = useState(null); // Its settings, while it is open.
   const [summaryTrail, setSummaryTrail] = useState([]);
+  const [choosing, setChoosing] = useState(false); // The settings are open.
   const [suggestion, setSuggestion] = useState(null); // A fact to remember, or a memory to replace.
   const [voice, setVoice] = useState(null); // The microphone and the voice, while they are on.
   const [hearing, setHearing] = useState(null); // What the server hears, or null until it is ready.
@@ -316,6 +318,11 @@ export default function App() {
     setAgendaOpen(!agendaOpen);
   }
 
+  function closeSettings() {
+    setChoosing(false);
+    loadState(); // The house may have just been turned on or off.
+  }
+
   const talking = Boolean(shown || suggestion);
   return (
     <div className={showAgenda ? "app with-agenda" : "app"}>
@@ -345,6 +352,7 @@ export default function App() {
                 Resumo do dia
               </button>
             )}
+            <button onClick={() => setChoosing(true)}>Definições</button>
             <button onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
               {theme === "dark" ? "Tema claro" : "Tema escuro"}
             </button>
@@ -357,6 +365,7 @@ export default function App() {
         </p>
       )}
 
+      {choosing && <Settings onClose={closeSettings} />}
       {showAgenda && <Agenda today={dayOf(now)} used={used} />}
       {summary ? (
         <Summary
