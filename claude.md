@@ -146,8 +146,8 @@ by name, because it mixed up their numbers.
 ## Structure
 
 - `web.py`: local web server, using only the standard library. It answers only its own page
-- `frontend/`: the web page, in React with Vite and plain JavaScript. Theme colours are in
-  `frontend/src/theme.css`, Orbit is drawn in
+- `frontend/`: the web page, in React with Vite and plain JavaScript. Theme colours and letters are in
+  `frontend/src/theme.css`, with the two fonts in `frontend/public` (Doto for big titles, Share Tech Mono for the rest), Orbit is drawn in
   `frontend/src/drawing.js`, the conversation is `frontend/src/Chat.jsx`, the calendar is `frontend/src/Agenda.jsx`, the settings are `frontend/src/Settings.jsx` and the summary of the day is `frontend/src/Summary.jsx`.
   The microphone and the sound are in `frontend/src/voice.js` and `frontend/public/microphone.js`. Node is only needed to build it
 - `static/`: the built page, served by `web.py`. Never edit it by hand; commit it with `frontend/`,

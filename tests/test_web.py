@@ -72,7 +72,7 @@ def test_listens_only_on_this_computer(site):
 
 
 def test_serves_the_page_and_nothing_else(site):
-    for path in ("/", "/app.js", "/style.css", "/microphone.js"):
+    for path in ("/", "/app.js", "/style.css", "/microphone.js", "/doto.woff2", "/share-tech-mono.woff2"):
         response, content = site.request("GET", path)
         assert response.status == 200 and content
         assert "default-src 'self'" in response.getheader("Content-Security-Policy")

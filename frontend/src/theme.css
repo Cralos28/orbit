@@ -1,7 +1,11 @@
-/* Nebulosa theme. Change the colours here. */
+/* Nebulosa theme. Change the colours and the letters here. */
+/* Both fonts are free (see public/fonts-license.txt) and served by Orbit, so that the page works without internet. */
+@font-face { font-family: "Doto"; font-weight: 700 900; src: url("/doto.woff2") format("woff2"); }
+@font-face { font-family: "Share Tech Mono"; src: url("/share-tech-mono.woff2") format("woff2"); }
+
 :root {
-  --font: "Segoe UI", system-ui, sans-serif;
-  --font-tech: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --font: "Share Tech Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --font-title: "Doto", var(--font); /* Made of points, like Orbit. Too thin for small text. */
   --danger: #b3261e;
 }
 

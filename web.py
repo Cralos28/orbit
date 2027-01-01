@@ -40,6 +40,8 @@ FILES = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/microphone.js": ("microphone.js", "text/javascript; charset=utf-8"),
+    "/doto.woff2": ("doto.woff2", "font/woff2"),
+    "/share-tech-mono.woff2": ("share-tech-mono.woff2", "font/woff2"),
 }
 
 

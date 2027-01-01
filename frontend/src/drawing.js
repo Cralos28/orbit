@@ -74,6 +74,7 @@ export default class Drawing {
     const style = getComputedStyle(document.documentElement);
     const read = (name) => style.getPropertyValue(`--${name}`).trim();
     this.colours = { accent: read("accent"), text: read("text"), background: read("background") };
+    this.font = `13px ${read("font")}`;
     // A soft light, drawn once and then copied, because gradients are slow.
     this.haze.width = this.haze.height = 128;
     const pen = this.haze.getContext("2d");
@@ -391,7 +392,7 @@ export default class Drawing {
 
   drawLabel({ x, y, label }) {
     const { pen, colours } = this;
-    pen.font = '13px "Segoe UI", system-ui, sans-serif';
+    pen.font = this.font;
     const short = label.length > 34 ? `${label.slice(0, 33)}…` : label;
     const wide = pen.measureText(short).width + 16;
     const left = Math.max(4, Math.min(this.width - wide - 4, x - wide / 2));
