@@ -4,9 +4,9 @@ import json
 import re
 from datetime import datetime
 
-from orbit import db, humour, llm, tools
+from orbit import db, home, humour, llm, tools
 from orbit.context import build_history
-from orbit.prompt import build_reply_prompt, build_system_prompt
+from orbit.prompt import ASKED_TO_CHANGE_HOUSE, build_reply_prompt, build_system_prompt
 
 MAX_ROUNDS = 10
 # "Lembra-te que", "toma nota" or "esquece que moro em Braga, agora moro em Viseu", but not
@@ -133,7 +133,10 @@ class Turn:
         """
         already_called = set()
         # The user decides what is remembered. The page offers the rest after the answer.
-        left_out = () if ASKED_TO_REMEMBER.search(self.question) else ("save_memory",)
+        left_out = [] if ASKED_TO_REMEMBER.search(self.question) else ["save_memory"]
+        # "Já desligaste a luz?" is a question, but the model turned it off.
+        if not ASKED_TO_CHANGE_HOUSE.search(self.question):
+            left_out.append(tools.CONTROL_HOME)
         for _ in range(MAX_ROUNDS):
             step = "".join(self._chat(STEP_OPTIONS, tools.step_schema(self.conn, left_out)))
             try:
@@ -178,6 +181,8 @@ class Turn:
         self.messages.append({"role": "tool", "tool_name": name, "content": content})
 
     def _run_tool(self, name, arguments):
+        if name == tools.CONTROL_HOME and isinstance(arguments.get("devices"), list):
+            arguments["devices"] = home.mentioned(self.question, arguments["devices"])
         capability, ids = tools.uses(self.conn, name, arguments)
         if capability:
             self.interface.show_use(capability, ids)

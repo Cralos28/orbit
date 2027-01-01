@@ -621,3 +621,96 @@ def test_agenda_for_the_page(site, monkeypatch):
     monkeypatch.setattr(web.agenda, "days", fail)
     assert look()[1] == {"days": [], "problem": "Não consegui ler o calendário."}
     assert site.request("GET", "/api/agenda/2027-03-01/2027-03-31", Host="example.com")[0].status == 403
+
+
+@pytest.fixture
+def assist(site, monkeypatch):
+    """Send what Home Assistant would, from its container."""
+    monkeypatch.setattr(config, "ASSIST_TOKEN", "secret")
+
+    def send(text="olá", conversation="phone", method="POST", **headers):
+        headers = {"Host": "host.docker.internal:8000", "Origin": None, "Authorization": "Bearer secret"} | headers
+        body = {"text": text, "conversation": conversation} if method == "POST" else None
+        response, content = site.request(method, "/api/assist", body, **headers)
+        return response.status, json.loads(content)
+
+    return send
+
+
+def test_home_assistant_gets_the_whole_answer(site, assist):
+    def answer(client, conn, text, page):
+        page.show_text("Olá, ")
+        page.show_action(CARD)
+        return f"Olá, {text}"
+
+    site.script(answer)
+    assert assist(" Rui ") == (200, {"answer": "Olá, Rui", "asks": False})
+
+
+@pytest.mark.parametrize("method", ["GET", "POST"])
+@pytest.mark.parametrize("sent", [None, "", "secret", "Bearer ", "Bearer wrong", "Bearer sécret"])
+def test_home_assistant_needs_the_token(site, assist, method, sent):
+    site.script(lambda *args: pytest.fail("not allowed"))
+    assert assist(method=method, Authorization=sent)[0] == 401
+
+
+@pytest.mark.parametrize("sent", [None, "Bearer ", "Bearer secret"])
+def test_home_assistant_is_off_without_a_token(site, assist, monkeypatch, sent):
+    monkeypatch.setattr(config, "ASSIST_TOKEN", "")
+    assert assist(Authorization=sent)[0] == 404
+    assert assist(method="GET", Authorization=sent)[0] == 404
+
+
+def test_the_token_opens_nothing_else(site, assist):
+    headers = {"Host": "host.docker.internal:8000", "Origin": None, "Authorization": "Bearer secret"}
+    assert site.request("GET", "/api/state", **headers)[0].status == 403
+    assert site.request("POST", "/api/messages", {"text": "olá"}, **headers)[0].status == 403
+
+
+def test_home_assistant_can_check_the_connection(site, assist):
+    site.session.health_client = HealthClient(config.MODEL)
+    assert assist(method="GET") == (200, {"model": config.MODEL, "problem": None})
+
+
+@pytest.mark.parametrize(
+    "said, expected",
+    [("Sim", "Apagado"), ("sim, por favor", "Apagado"), ("não", "Nada apagado"), ("sim, mas espera", "Nada apagado")],
+)
+def test_home_assistant_confirms_with_the_next_message(site, assist, said, expected):
+    site.script(delete_after_confirmation)
+    assert assist("apaga") == (200, {"answer": "Apagar?\n  - Luz\nSim ou não?", "asks": True})
+    assert assist(said) == (200, {"answer": expected, "asks": False})
+
+
+def test_another_conversation_cannot_confirm(site, assist):
+    site.script(delete_after_confirmation)
+    assist("apaga", "phone")
+    assert assist("sim", "tablet")[0] == 409
+    assert assist("não", "phone")[1]["answer"] == "Nada apagado"
+
+
+def test_a_late_yes_from_home_assistant_does_nothing(site, assist):
+    site.script(delete_after_confirmation)
+    site.session.confirm_seconds = 0.05
+    for said, expected in (("sim", web.TOO_LATE), ("olá", "resposta")):
+        site.script(delete_after_confirmation)
+        assert assist("apaga")[1]["asks"]
+        deadline = time.monotonic() + 5
+        while site.session._busy.locked() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        site.script(lambda *args: "resposta")
+        assert assist(said) == (200, {"answer": expected, "asks": False})
+
+
+@pytest.mark.parametrize("text, conversation", [("", "a"), (3, "a"), ("a" * 4001, "a"), ("olá", ""), ("olá", None)])
+def test_invalid_requests_of_home_assistant(assist, text, conversation):
+    assert assist(text, conversation)[0] == 400
+
+
+def test_home_assistant_is_told_about_errors(site, assist):
+    def fail(*args):
+        raise ConnectionError
+
+    site.script(fail)
+    status, answer = assist()
+    assert status == 200 and "Ollama" in answer["answer"]

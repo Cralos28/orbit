@@ -3,7 +3,7 @@
 import re
 from datetime import timedelta
 
-from orbit import config, tools
+from orbit import config, home, tools
 from orbit.dates import describe_day
 
 # "Lembra-me de pagar a luz", "que tarefas tenho?". Only then is the model told that Orbit does not
@@ -28,6 +28,17 @@ ASKED_TO_CHANGE_CALENDAR = re.compile(
     r"\b((des|re)?marc(a|ar|as)|agend(ar|as)|agenda-\w+|cancel(a|ar|as)|adi(a|ar|as))\b", re.IGNORECASE
 )
 ONLY_READS = """Orbit can read the calendar but not change it. If the user asks to add, change or cancel something in it, say so.
+"""
+
+# "Tranca a porta". Without this, the small model answered that it was done.
+ASKED_TO_CHANGE_HOUSE = re.compile(
+    r"\b(((des)?(lig|tranc)|fech|baix|levant)(a|ar|as|uem?)|acend(e|er|es|am?)|abr(e|ir|es|am?)|sob(e|ir|es)|desc(e|er|es)"
+    r"|põe|pões|pôr|met(e|er|es))\b"
+    r"|\bapag(a|ar|as|uem?)\b.*\b(luz(es)?|lâmpadas?|candeeiros?|tv|televis\w+)\b",
+    re.IGNORECASE,
+)
+HOUSE_AS_IT_WAS = """Nothing in the house was turned on, turned off, opened, closed or locked. If the user asked for that, say that
+you could not do it.
 """
 
 SPOKEN = """This answer will be read aloud: give it in one to three short sentences, without lists or symbols.
@@ -76,6 +87,19 @@ def build_system_prompt(now, memories):
         if tools.SEE_CALENDAR in tools.available()
         else ""
     )
+    house = (
+        '- "Que aparelhos tenho cá em casa?" -> {"tool": "see_home", "arguments": {}}\n'
+        '- "A janela do escritório ficou aberta?" -> {"tool": "see_home", "arguments": {}}\n'
+        if tools.SEE_HOME in tools.available()
+        else ""
+    )
+    if tools.CONTROL_HOME in tools.available():
+        house += (
+            '- "Acende isso" -> {"tool": "control_home", "arguments": '
+            f'{{"devices": ["{home.controlled()[0]}"], "action": "ligar", "when": "{home.NOW}"}}}}\n'
+            '- "Desliga a ventoinha", with no ventoinha on the list -> {"tool": "control_home", "arguments": '
+            f'{{"devices": ["{home.NOT_LISTED}"], "action": "desligar", "when": "{home.NOW}"}}}}\n'
+        )
     return f"""You are Orbit, a personal assistant.
 Always reply in European Portuguese (pt-PT), briefly.
 Address the user informally as "tu", never as "você".
@@ -113,7 +137,7 @@ When asked for the next step, answer in JSON. Examples:
 - "Esquece que sou vegetariano", with "É vegetariano (id 52)" -> {{"tool": "delete_memories", "arguments": {{"memory_ids": ["É vegetariano (id 52)"]}}}}
 - "Esquece que sou vegetariano", with no saved fact about that -> {{"tool": "{tools.REPLY}"}}
 - "São 3 camisolas a 19,90, quanto dá?" -> {{"tool": "calculate", "arguments": {{"expression": "3*19.90"}}}}
-{calendar}{weather}{web}- "Que dia cansativo" -> {{"tool": "{tools.REPLY}"}}"""
+{calendar}{weather}{web}{house}- "Que dia cansativo" -> {{"tool": "{tools.REPLY}"}}"""
 
 
 def build_reply_prompt(question, results, memories, now, aloud=False):
@@ -125,6 +149,8 @@ def build_reply_prompt(question, results, memories, now, aloud=False):
     remark = "" if results or reminder or "?" in question else ONLY_A_REMARK
     if tools.SEE_CALENDAR in tools.available() and ASKED_TO_CHANGE_CALENDAR.search(question):
         reminder += ONLY_READS
+    if ASKED_TO_CHANGE_HOUSE.search(question) and not any(result.startswith(home.DONE) for result in results):
+        reminder += HOUSE_AS_IT_WAS
     # The days, the memories and the question are repeated here, next to the answer. From the start
     # of the prompt, the small model mixed up the days and forgot allergies.
     today = now.date()

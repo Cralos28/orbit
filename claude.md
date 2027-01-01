@@ -96,6 +96,17 @@ Orbit speaks like a formal old butler who treats the user by "tu", with a dry re
 outro dia." The remarks are written by hand in `orbit/humour.py` and chosen by the code, from the forecast or from what the
 user tells. There are none about serious subjects, or when something else was done.
 
+Home Assistant can talk to Orbit, only if `ASSIST_TOKEN` is in `.env`: its integration, in `infra/home_assistant`, sends each
+message of Assist to `/api/assist` and gets the whole answer at once. That token opens nothing else. A confirmation is
+answered by the next message of the same conversation, and only a clear "sim" accepts it. There are no profiles: everybody who uses Assist talks to the same Orbit.
+
+Orbit sees the house and turns lights and sockets on and off through the REST API of Home Assistant, only if
+`HOME_ASSISTANT_TOKEN` is in `.env`. It only knows the devices in `home.json`, by the names written there: the code throws the others away.
+After each order the code reads the state again and says what really happened. Nothing can be scheduled.
+The model must be able to pick a device that cannot be controlled, "outro aparelho" and "mais tarde", which the code refuses.
+Without them, asked for a lamp that does not exist, it turned on everything else. The code then keeps only the devices
+that the message names, and only if it is an order: "Já desligaste a luz?" changes nothing.
+
 Only if `NEWS_ENABLED=true` in `.env`, the first time the page opens each day, from 6:00, it shows the summary of the
 day: two news for each area (AI, software development, Salesforce).
 They come from RSS feeds and the model summarises them one at a time, in the background; the user's requests go
@@ -157,7 +168,9 @@ by name, because it mixed up their numbers.
 - `orbit/calculator.py`: sums, without ever running Python code
 - `orbit/agenda.py`: reads the calendar, and finds the events of some days or with some words
 - `orbit/search.py`: web search, asking SearXNG
+- `orbit/home.py`: the chosen devices of the house, and turning lights and sockets on and off
 - `infra/`: starting everything, Docker and the settings of the services. See `infra/README.md`
+- `infra/home_assistant/`: the integration that Home Assistant runs. It only passes messages, so the rules stay in Orbit
 - `orbit/voice.py`: the models of the voice, from sound to text and from text to sound
 - `orbit/listen.py`: finds "Hey Orbit", and decides if a phrase is for Orbit, a stop, a yes or a no
 - `orbit/speech.py`: cuts the answer into sentences, and writes hours, dates and prices the way they are read
@@ -173,8 +186,8 @@ by name, because it mixed up their numbers.
 - `orbit/prompt.py`: system prompt. The code, not the model, tells the user what was deleted. Deleting a
   memory removes its text from the log
 - `tests/`: tests, using a fake model
-- `evals/`: 71 sentences with the right outcome, run on the real model at a fixed date with made-up weather, events
-  and web pages. Run it before and after changing the prompt, the tools or the model. Never copy its sentences into the prompt
+- `evals/`: 86 sentences with the right outcome, run on the real model at a fixed date with made-up weather, events,
+  house and web pages. Run it before and after changing the prompt, the tools or the model. Never copy its sentences into the prompt
 - `evals/models.md`: the comparison of models, and what Gemma would need
 
 ## Rules
@@ -291,8 +304,8 @@ on their servers; and automations that act without confirmation. The ideas worth
 4. **Move to the Raspberry Pi**: Docker, automatic start, database backups and a plan for when
    the PC is off.
 5. **Home Assistant**: read states and control devices through the REST API, inside the home network. Token in `.env`.
-   1. Read states and turn lights and sockets on and off. Carlos picks by hand the devices Orbit can see: the others never
-      reach the model, which also keeps the prompt short.
+   1. ~~Read states and turn lights and sockets on and off. Carlos picks by hand the devices Orbit can see: the others never
+      reach the model, which also keeps the prompt short.~~ (done before its turn, not yet tried with a real light)
    2. Locks and alarms always ask for confirmation, in code.
    3. Later, the devices as points of Orbit, instead of a separate 3D map of the house.
 

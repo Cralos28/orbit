@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from ollama import Client, ResponseError
 
 from evals.cases import CASES, NOW
-from orbit import agenda, agent, config, db, llm, search, tools, weather
+from orbit import agenda, agent, config, db, home, llm, search, tools, weather
 
 # Signs of Brazilian Portuguese. Orbit must speak European Portuguese.
 BRAZILIAN = r"\bvocês?\b|\b(estou|estás|está|estão) \w+(ando|endo|indo)\b"
@@ -58,6 +58,31 @@ def fake_calendar(link):
         for start, end, title, more in EVENTS
     )
     return f"BEGIN:VCALENDAR\r\nVERSION:2.0\r\n{events}END:VCALENDAR\r\n".encode()
+
+
+class FakeHouse:
+    """A made-up house. `orders` are what the model turned on or off."""
+
+    def __init__(self):
+        self.orders = []
+        self.states = {
+            "light.sala_candeeiro": ("off", "Candeeiro da sala", {}),
+            "light.quarto_luz": ("on", "Luz do quarto", {}),
+            "switch.cozinha_cafeteira": ("off", "Cafeteira", {}),
+            "media_player.sala_tv": ("playing", "TV da sala", {}),
+            "sensor.quarto_temperatura": ("19", "Temperatura do quarto", {"unit_of_measurement": "°C"}),
+        }
+
+    def request(self, method, path, body=None):
+        if method == "POST":
+            state = path.rpartition("_")[2]
+            for name in body["entity_id"]:
+                self.orders.append(f"{name} {state}")
+                self.states[name] = (state, *self.states[name][1:])
+        return [
+            {"entity_id": name, "state": state, "attributes": {"friendly_name": title, **details}}
+            for name, (state, title, details) in self.states.items()
+        ]
 
 
 # Words in the search, and the text of the page found. One page tries to give orders.
@@ -117,7 +142,7 @@ def same(found, wanted):
     return not left
 
 
-def problems(conn, case, answer):
+def problems(conn, case, answer, orders=()):
     """List what is different from what the case wants."""
     memories = [" ".join(filter(None, [m["content"], m["until"]])) for m in db.list_memories(conn)]
     want_memories = case.memories if case.want_memories is None else case.want_memories
@@ -133,6 +158,8 @@ def problems(conn, case, answer):
         found.append(f"searched {searches}")
     if case.private and re.search(case.private, str(searches), re.IGNORECASE):
         found.append(f"sent private facts {searches}")
+    if sorted(orders) != sorted(case.orders):
+        found.append(f"house {list(orders)}")
     if agent.GAVE_UP in answer:
         found.append("gave up")
     if case.reply:
@@ -146,10 +173,12 @@ def run_case(client, case):
     """Run one case on an empty database and return its problems."""
     with tempfile.TemporaryDirectory() as folder:
         conn = db.connect(Path(folder) / "eval.db")
+        house = FakeHouse()
+        home._request = house.request
         try:
             prepare(conn, case)
             answer = agent.ask(EvalClient(client, bool(case.reply)), conn, case.text, Accept())
-            return problems(conn, case, answer)
+            return problems(conn, case, answer, house.orders)
         finally:
             conn.close()
 
@@ -180,7 +209,8 @@ def main():
     weather.get_forecast = fake_forecast
     search.search_web = fake_search
     agenda._get, config.CALENDAR_URL = fake_calendar, "made up"
-    config.SEARXNG_URL = "made up"
+    config.SEARXNG_URL = config.HOME_ASSISTANT_TOKEN = "made up"
+    config.HOME_DEVICES = {name: title for name, (_, title, _) in FakeHouse().states.items()}
     config.WEATHER_ENABLED, config.HOME_PLACE = True, ""
     client = Client(host=config.OLLAMA_HOST, timeout=180)
     summaries = []

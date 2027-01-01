@@ -24,6 +24,8 @@ computer. Only the weather, web search, news and calendar, all off by default, g
 - If you turn it on, shows a summary in the morning with news about AI, software development and
   Salesforce, in Portuguese.
 - If you install its voice, listens and speaks. Say "Hey Orbit" and ask. What it hears never leaves your computer.
+- If you connect it to Home Assistant, answers in Assist, also on the phone. It can also see the
+  devices you choose and turn lights and sockets on and off.
 - Always asks before deleting, and logs every action. Forgetting a fact also hides the conversations
   about it, and the question lists them.
 
@@ -69,6 +71,8 @@ this link. Links of other calendars in the iCal format should work too, but were
 Web search uses [SearXNG](https://docs.searxng.org) in Docker, on your computer. See
 [infra/README.md](infra/README.md). After that, `python infra/start.py` starts everything.
 
+To talk to Orbit from Home Assistant, or let it see and control the house, see [infra/README.md](infra/README.md).
+
 ## Voice
 
 ```
@@ -101,6 +105,7 @@ shorter `KEEP_LOADED` in `.env`. Set `FULL_GPU=false` too for a model bigger tha
 ## Limits
 
 - There is no login, so the web server only accepts connections from the same computer.
+- With Home Assistant connected, everybody who can use its Assist talks to the same Orbit, with your memories and calendar.
 - Orbit does not know who is speaking. After its name, anybody in the room can answer it, the television too.
 - There are no tasks or reminders. Orbit says so when you ask for one.
 - The model can misunderstand a request. Check the action cards, which show what was really done.
@@ -113,5 +118,5 @@ python -m pytest
 ```
 
 The page is written in React, in `frontend/`. After changing it, run `npm --prefix frontend install`
-once and `npm --prefix frontend run build`. The built page in `static/` is committed, so Node is not
+once and `npm --prefix frontend run build`. It needs Node 22.12 or newer. The built page in `static/` is committed, so Node is not
 needed to run Orbit.

@@ -1,0 +1,16 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Orbit",
+        "description": "Copy the token from ASSIST_TOKEN, in the .env file of Orbit. Orbit must be running.",
+        "data": { "url": "Address", "token": "Token" }
+      }
+    },
+    "error": {
+      "cannot_connect": "Orbit did not answer. Check that it is running and that ASSIST_TOKEN is in .env.",
+      "invalid_auth": "Orbit refused the token."
+    },
+    "abort": { "single_instance_allowed": "Orbit is already set up." }
+  }
+}

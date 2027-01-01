@@ -4,7 +4,7 @@ import json
 import re
 from datetime import date, datetime, timedelta
 
-from orbit import agenda, config, db, search, weather
+from orbit import agenda, config, db, home, search, weather
 from orbit.calculator import calculate
 from orbit.context import exchanges_about
 from orbit.dates import DAY_PATTERN, NEAR_DAYS, SPANS, WEEKDAYS, describe_day, find_day, find_days, settle_end
@@ -13,6 +13,8 @@ from orbit.dates import DAY_PATTERN, NEAR_DAYS, SPANS, WEEKDAYS, describe_day, f
 REPLY = "reply"
 WEB_SEARCH = "web_search"
 SEE_CALENDAR = "see_calendar"
+SEE_HOME = "see_home"
+CONTROL_HOME = "control_home"
 # After these, the model can only reply: a web page or an invitation must not be able to cause actions.
 WRITTEN_BY_OTHERS = (WEB_SEARCH, SEE_CALENDAR)
 MAX_EVENTS = 12
@@ -153,6 +155,22 @@ def _most_events(about):
     return MAX_MATCHES if about else MAX_EVENTS
 
 
+def see_home(conn):
+    try:
+        return home.see()
+    except home.HomeError as error:
+        raise ToolError(str(error)) from None
+
+
+def control_home(conn, devices, action, when):
+    if not isinstance(devices, list) or not all(isinstance(device, str) for device in devices):
+        raise ToolError("devices must be a list.")
+    try:
+        return home.control(devices, action, when)
+    except home.HomeError as error:
+        raise ToolError(str(error)) from None
+
+
 def _memories_to_delete(conn, memory_ids):
     """Return the texts of these memories, or fail if any of them does not exist."""
     if not isinstance(memory_ids, list) or not memory_ids:
@@ -203,6 +221,7 @@ def drop_replaced_memory(conn, memory):
 # Tools that send data outside have `enabled`: a function that reads the setting from `.env`.
 # `confirmation` is None, or a function that writes the question shown to the user.
 # The question comes from the database, never from the model.
+# `choices` is a function with the only values that the model can pick for a parameter that is a list.
 TOOLS = {
     "save_memory": {
         "capability": "memories",
@@ -300,6 +319,40 @@ TOOLS = {
         "confirmation": None,
         "enabled": lambda: bool(config.CALENDAR_URL),
     },
+    SEE_HOME: {
+        "capability": "home",
+        "function": see_home,
+        "description": "See the devices in the user's house and how each one is now. Use it for any question about "
+        "the house: what is on, how warm a room is, who is at home.",
+        "parameters": {},
+        "required": [],
+        "confirmation": None,
+        "enabled": lambda: bool(home.devices()),
+    },
+    CONTROL_HOME: {
+        "capability": "home",
+        "function": control_home,
+        "description": "Turn lights and sockets of the house on or off, when the user gives that order. For questions, "
+        "use see_home.",
+        "parameters": {
+            "devices": {
+                "type": "array",
+                # Also those that can only be read, which the code refuses. Without them, asked to turn off
+                # the television, the model turned off everything else.
+                "choices": home.choices,
+                "description": "Only the devices that the user mentioned, never others in their place. "
+                f"If it is not on the list, {home.NOT_LISTED}.",
+            },
+            "action": {"enum": list(home.ACTIONS), "description": "ligar or desligar."},
+            "when": {
+                "enum": [home.NOW, home.LATER],
+                "description": f"{home.LATER} if the user names an hour, a day, or something to wait for.",
+            },
+        },
+        "required": ["devices", "action", "when"],
+        "confirmation": None,
+        "enabled": lambda: bool(home.controlled()),
+    },
     WEB_SEARCH: {
         "capability": "web",
         "function": web_search,
@@ -330,7 +383,8 @@ def describe():
     for name, tool in available().items():
         lines.append(f"- {name}: {tool['description']}")
         for parameter, details in tool["parameters"].items():
-            lines.append(f"  - {parameter}: {details['description']}")
+            choices = f" They are: {', '.join(details['choices']())}." if "choices" in details else ""
+            lines.append(f"  - {parameter}: {details['description']}{choices}")
     return "\n".join(lines)
 
 
@@ -356,7 +410,10 @@ def step_schema(conn, left_out=()):
     Only memories that exist can be deleted, by name; without any, that tool is left out.
     `left_out` are other tools that cannot be chosen.
     """
-    parameters = {name: tool["parameters"] for name, tool in available().items()}
+    parameters = {
+        name: {parameter: _schema(details) for parameter, details in tool["parameters"].items()}
+        for name, tool in available().items()
+    }
     names = [_name(memory, MAX_NAME) for memory in db.list_memories(conn)]
     if names:
         choice = {"type": "array", "items": {"enum": names}, "minItems": 1}
@@ -372,6 +429,12 @@ def step_schema(conn, left_out=()):
     # Most messages end here, so it is as short as possible to write.
     choices.append(_object({"tool": {"const": REPLY}}))
     return {"anyOf": choices}
+
+
+def _schema(details):
+    if "choices" not in details:
+        return details
+    return {"type": "array", "items": {"enum": details["choices"]()}, "minItems": 1}
 
 
 def _object(properties):
@@ -416,6 +479,8 @@ def card(conn, name, arguments, result):
         return {"label": "Conta", "text": result}
     if name == "get_weather":
         return {"label": "Meteorologia (Open-Meteo)", "text": result}
+    if name in (SEE_HOME, CONTROL_HOME):
+        return {"label": "Casa", "text": result}
     if name == SEE_CALENDAR:
         about = arguments.get("about")
         _, _, events = _events(arguments.get("when"), about)

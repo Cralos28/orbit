@@ -1,5 +1,6 @@
 """Settings read from the .env file."""
 
+import json
 import os
 from pathlib import Path
 
@@ -14,6 +15,25 @@ def _address(name, default=""):
     """Read an address. On Windows, connecting to "localhost" took 2 seconds more every time."""
     address = os.getenv(name, default).strip().rstrip("/")
     return address.replace("//localhost", "//127.0.0.1")
+
+
+def _devices(path):
+    """Read the devices of the house. With a mistake in the file, Orbit works without them and says why."""
+    if not path.exists():
+        return {}
+    try:
+        found = json.loads(path.read_text(encoding="utf-8-sig"))
+    except ValueError as error:
+        print(f"O ficheiro {path.name} tem um erro, por isso não vejo a casa: {error}")
+        return {}
+    names = list(found.values()) if isinstance(found, dict) else [None]
+    if not all(isinstance(name, str) and 0 < len(name.strip()) <= 60 for name in names):
+        print(f"No ficheiro {path.name}, cada dispositivo precisa de um nome curto. Vê o home.example.json.")
+        return {}
+    if len({name.strip().lower() for name in names}) < len(names):
+        print(f"No ficheiro {path.name} há dois dispositivos com o mesmo nome, por isso não vejo a casa.")
+        return {}
+    return {device.strip(): name.strip() for device, name in found.items()}
 
 
 OLLAMA_HOST = _address("OLLAMA_HOST", "http://127.0.0.1:11434")
@@ -39,6 +59,13 @@ HOME_PLACE = os.getenv("HOME_PLACE", "").strip()
 SEARXNG_URL = _address("SEARXNG_URL")
 # The private link of the calendar, which works as a password. Without it, the calendar is off.
 CALENDAR_URL = os.getenv("CALENDAR_URL", "").strip()
+# What Home Assistant sends to prove that it may talk to Orbit. Without it, Home Assistant is refused.
+ASSIST_TOKEN = os.getenv("ASSIST_TOKEN", "").strip()
+# Home Assistant, where Orbit sees and controls the house. Off without the token, which works as a password.
+HOME_ASSISTANT_URL = _address("HOME_ASSISTANT_URL", "http://127.0.0.1:8123")
+HOME_ASSISTANT_TOKEN = os.getenv("HOME_ASSISTANT_TOKEN", "").strip()
+# The only devices that Orbit knows: how Home Assistant calls each one, and how the user does.
+HOME_DEVICES = _devices(ROOT / "home.json")
 # News in the morning summary. Off by default, because it asks a few sites for their articles.
 NEWS_ENABLED = os.getenv("NEWS_ENABLED", "false").strip().lower() == "true"
 # The voice is on if its models are here. `python infra/voice.py` downloads them.

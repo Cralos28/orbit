@@ -1,6 +1,6 @@
 import pytest
 
-from orbit import agenda, config, db, humour, meaning, news, search, voice, weather
+from orbit import agenda, config, db, home, humour, meaning, news, search, voice, weather
 
 
 @pytest.fixture
@@ -32,4 +32,8 @@ def no_network_or_personal_settings(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "USER_NAME", "")
     monkeypatch.setattr(config, "SEARXNG_URL", "")
     monkeypatch.setattr(config, "WEATHER_ENABLED", False)
+    monkeypatch.setattr(config, "ASSIST_TOKEN", "")
+    monkeypatch.setattr(home, "_request", refuse)
+    monkeypatch.setattr(config, "HOME_ASSISTANT_TOKEN", "")
+    monkeypatch.setattr(config, "HOME_DEVICES", {})
     monkeypatch.setattr(config, "HOME_PLACE", "")

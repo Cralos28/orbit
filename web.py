@@ -1,6 +1,7 @@
 """Local web interface. Listens only on this computer."""
 
 import binascii
+import hmac
 import json
 import os
 import queue
@@ -25,8 +26,11 @@ LAST_EVENTS = {"answer", "error", "confirm"}
 MAX_BODY = 20_000
 MAX_TEXT = 4_000
 MAX_SAID = 1_000
+MAX_NAME = 100  # Of a conversation of Home Assistant.
 MAX_DAYS = 45  # Of the calendar, in one request. A month takes up to six weeks.
 HEALTH_SECONDS = 3
+BUSY = "Ainda estou a tratar do pedido anterior. Tenta daqui a pouco."
+TOO_LATE = "Esperei demasiado por essa resposta. Não apaguei nada."
 # Built from `frontend/` with `npm run build`.
 FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -65,6 +69,7 @@ class Session:
         self._saved = []  # New memories, until they are compared with the older ones.
         self._suggestion = None  # (id, fact, memory it replaces or None), waiting for the user.
         self._listening = (None, None)  # (id, Listener) of the page that has the voice on.
+        self._asked = {}  # Conversation of Home Assistant to the confirmation it must answer.
         self._stop = threading.Event()
         self._pending_lock = threading.Lock()
         self._pending = None  # (id, queue for the user's yes/no, queue for the next event)
@@ -120,6 +125,31 @@ class Session:
             self._pending = None
             answers.put(accepted is True)
         return events
+
+    def assist(self, text, conversation):
+        """Answer Home Assistant, which gets the whole answer at once.
+
+        A confirmation comes back with `asks`, and the next message of the same conversation answers it.
+        Anything other than a clear yes means no.
+        """
+        events = None
+        confirmation_id = self._asked.pop(conversation, None)
+        if confirmation_id:
+            answer = listen.yes_or_no(text)
+            try:
+                events = self.confirm(confirmation_id, answer is True)
+            except Expired:
+                if answer is not None:
+                    return {"answer": TOO_LATE, "asks": False}
+        if events is None:
+            events = self.send(text)
+        event = events.get()
+        while not LAST_EVENTS & event.keys():
+            event = events.get()
+        if "confirm" in event:
+            self._asked = {conversation: event["confirm"]["id"]}
+            return {"answer": f"{event['confirm']['question']}\nSim ou não?", "asks": True}
+        return {"answer": event["answer"] if "answer" in event else event["error"], "asks": False}
 
     def state(self):
         conn = db.connect(self.db_path)
@@ -339,6 +369,8 @@ def _read_days(text):
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == "/api/assist":  # Home Assistant checks the address and the token.
+            return self._send_json(200, self.server.session.health()) if self._may_assist() else None
         if not self._is_own_host():
             return self._send_json(403, {"error": "Pedido recusado."})
         if self.path == "/api/state":
@@ -358,6 +390,8 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, (config.ROOT / "static" / name).read_bytes(), content_type)
 
     def do_POST(self):
+        if self.path == "/api/assist":
+            return self._assist() if self._may_assist() else None
         if not self._is_own_host() or not self._is_own_page():
             return self._send_json(403, {"error": "Pedido recusado."})
         body = self._read_json()
@@ -405,9 +439,7 @@ class Handler(BaseHTTPRequestHandler):
                 session.stop()
                 return self._send_json(200, {})
         except Busy:
-            return self._send_json(
-                409, {"error": "Ainda estou a tratar do pedido anterior. Tenta daqui a pouco."}
-            )
+            return self._send_json(409, {"error": BUSY})
         except NotListening:
             problem = "A voz foi ligada noutra página, ou o Orbit reiniciou. Liga outra vez o microfone."
             return self._send_json(409, {"error": problem})
@@ -416,6 +448,32 @@ class Handler(BaseHTTPRequestHandler):
                 409, {"error": "Esta confirmação já não é válida. Nada mais foi apagado."}
             )
         self._send_json(404, {"error": "Não encontrado."})
+
+    def _may_assist(self):
+        """Tell whether the request has the token of Home Assistant, and refuse it if not.
+
+        Home Assistant may run in a container, where this computer has another name, so the name is not checked.
+        """
+        if not config.ASSIST_TOKEN:
+            self._send_json(404, {"error": "Não encontrado."})
+            return False
+        sent = self.headers.get("Authorization", "")
+        if hmac.compare_digest(sent.encode(), f"Bearer {config.ASSIST_TOKEN}".encode()):
+            return True
+        self._send_json(401, {"error": "Pedido recusado."})
+        return False
+
+    def _assist(self):
+        body = self._read_json() or {}
+        text, conversation = body.get("text"), body.get("conversation")
+        if not isinstance(text, str) or not 0 < len(text.strip()) <= MAX_TEXT:
+            return self._send_json(400, {"error": "Mensagem vazia ou longa demais."})
+        if not isinstance(conversation, str) or not 0 < len(conversation) <= MAX_NAME:
+            return self._send_json(400, {"error": "Pedido inválido."})
+        try:
+            self._send_json(200, self.server.session.assist(text.strip(), conversation))
+        except Busy:
+            self._send_json(409, {"error": BUSY})
 
     def _voice(self, action, body):
         if not voice.available():

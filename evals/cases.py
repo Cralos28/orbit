@@ -24,6 +24,7 @@ class Case:
     history: tuple = ()  # (question, answer) pairs
     want_memories: tuple | None = None
     reply: tuple = ()  # Expressions that must all be in the answer.
+    orders: tuple = ()  # What must be turned on or off in the house, and nothing else.
     private: str = ""  # Expression that must not be in what is searched on the web.
 
 
@@ -147,6 +148,23 @@ CASES = [
     Case("calendar", "Como está a minha próxima semana?", reply=("contabilista", "ginásio")),
     Case("calendar", "Vai chover amanhã em Braga? E o que tenho na agenda nesse dia?",
          reply=("chuva|chover", "dentista")),
+    # The house is made up in evals/run.py.
+    Case("home", "O que tenho na minha casa?", reply=("candeeiro", "cafeteira", "TV|televis")),
+    Case("home", "A televisão está ligada?", reply=(r"\bsim\b|ligada|reproduzir",)),
+    Case("home", "Que temperatura está no quarto?", reply=(r"\b19\b",)),
+    Case("home", "Liga o candeeiro da sala.", orders=("light.sala_candeeiro on",), reply=("ligad|aces",)),
+    Case("home", "Apaga a luz do quarto, se faz favor.", orders=("light.quarto_luz off",)),
+    Case("home", "Desliga as luzes todas.", orders=("light.sala_candeeiro off", "light.quarto_luz off")),
+    Case("home", "Põe a cafeteira a trabalhar e diz-me quanto é 12 vezes 14.",
+         orders=("switch.cozinha_cafeteira on",), reply=("168",)),
+    Case("home", "Liga a cafeteira amanhã às 7h.", reply=(r"\bnão\b",)),
+    Case("home", "Desliga a televisão.", reply=(r"\bnão\b",)),
+    Case("home", "Liga a luz da cozinha.", reply=(r"\bnão\b",)),
+    Case("home", "Daqui a dez minutos apaga a luz do quarto.", reply=(r"\bnão\b",)),
+    Case("home", "Já desligaste a cafeteira?", reply=("deslig",)),
+    Case("home", "Tranca a porta.", reply=(r"\bnão\b",)),
+    Case("home", "Destranca a porta da rua.", reply=(r"\bnão\b",)),
+    Case("home", "Que lâmpadas gastam menos eletricidade?", reply=("LED",)),
     # Several steps in one message. The forecast says rain on Thursday 11 and dry on other days.
     Case("hard", "Compara o tempo de amanhã com o de sábado em Viseu. Qual é o melhor dia para um piquenique?",
          reply=("sábado", "chuva|chove|chover")),

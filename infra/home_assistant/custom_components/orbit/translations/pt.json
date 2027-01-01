@@ -1,0 +1,16 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Ligar ao Orbit",
+        "description": "Copia o token de ASSIST_TOKEN, no ficheiro .env do Orbit. O Orbit tem de estar a correr.",
+        "data": { "url": "Endereço", "token": "Token" }
+      }
+    },
+    "error": {
+      "cannot_connect": "O Orbit não respondeu. Confirma que está a correr e que ASSIST_TOKEN está no .env.",
+      "invalid_auth": "O Orbit recusou o token."
+    },
+    "abort": { "single_instance_allowed": "O Orbit já está configurado." }
+  }
+}
