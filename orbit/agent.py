@@ -93,6 +93,8 @@ def ask(client, conn, text, interface):
         {"role": "user", "content": text},
     ]
     turn = Turn(client, conn, text, messages, interface)
+    earlier = [message["content"] for message in history if message["role"] == "user"]
+    turn.pointed_at = home.pointed_at(text, earlier)
     try:
         turn.run()
     except Stopped:
@@ -115,6 +117,7 @@ class Turn:
         self.messages = messages
         self.interface = interface
         self.results = []
+        self.pointed_at = []  # The devices that "desliga-a" speaks of.
         self.used = set()  # Capabilities of the tools that ran.
         self.waited = False  # A search, or the calendar, was already told to wait for the rest.
         self.said = []
@@ -135,7 +138,7 @@ class Turn:
         # The user decides what is remembered. The page offers the rest after the answer.
         left_out = [] if ASKED_TO_REMEMBER.search(self.question) else ["save_memory"]
         # "Já desligaste a luz?" is a question, but the model turned it off.
-        if not ASKED_TO_CHANGE_HOUSE.search(self.question):
+        if not ASKED_TO_CHANGE_HOUSE.search(self.question) and not self.pointed_at:
             left_out.append(tools.CONTROL_HOME)
         for _ in range(MAX_ROUNDS):
             step = "".join(self._chat(STEP_OPTIONS, tools.step_schema(self.conn, left_out)))
@@ -182,7 +185,10 @@ class Turn:
 
     def _run_tool(self, name, arguments):
         if name == tools.CONTROL_HOME and isinstance(arguments.get("devices"), list):
-            arguments["devices"] = home.mentioned(self.question, arguments["devices"])
+            picked = arguments["devices"]
+            arguments["devices"] = home.mentioned(self.question, picked)
+            if self.pointed_at:
+                arguments["devices"] = [name for name in self.pointed_at if name in picked] or self.pointed_at
         capability, ids = tools.uses(self.conn, name, arguments)
         if capability:
             self.interface.show_use(capability, ids)

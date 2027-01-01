@@ -36,5 +36,6 @@ def no_network_or_personal_settings(monkeypatch, tmp_path):
     monkeypatch.setattr(home, "_request", refuse)
     monkeypatch.setattr(config, "HOME_ASSISTANT_TOKEN", "")
     monkeypatch.setattr(config, "HOME_DEVICES", {})
+    monkeypatch.setattr(home, "SETTLE", 0)
     monkeypatch.setattr(config, "HOME_FILE", tmp_path / "home.json")
     monkeypatch.setattr(config, "HOME_PLACE", "")

@@ -104,7 +104,9 @@ Orbit sees the house and turns lights and sockets on and off through the REST AP
 `HOME_ASSISTANT_TOKEN` is in `.env`. It only knows the devices in `home.json`, by the names written there: the code throws the others away.
 The user chooses them in "Definições", on the page, which lists all that Home Assistant has and writes that file. Nothing is known until it is
 turned on there, at most 30 devices are, and a choice is used at once. Switches that are only a setting of another device are shown last.
-After each order the code reads the state again and says what really happened. Nothing can be scheduled.
+After each order the code reads the state again, for 3 seconds at most (`SETTLE`), and says what really happened. Nothing can be scheduled.
+"Desliga-a" and "liga outra vez" mean the last device that the user named in the same conversation, found by the code. If the last
+order was for something that Orbit does not know, nothing is changed.
 The model must be able to pick a device that cannot be controlled, "outro aparelho" and "mais tarde", which the code refuses.
 Without them, asked for a lamp that does not exist, it turned on everything else. The code then keeps only the devices
 that the message names, and only if it is an order: "Já desligaste a luz?" changes nothing.
@@ -188,7 +190,7 @@ by name, because it mixed up their numbers.
 - `orbit/prompt.py`: system prompt. The code, not the model, tells the user what was deleted. Deleting a
   memory removes its text from the log
 - `tests/`: tests, using a fake model
-- `evals/`: 86 sentences with the right outcome, run on the real model at a fixed date with made-up weather, events,
+- `evals/`: 90 sentences with the right outcome, run on the real model at a fixed date with made-up weather, events,
   house and web pages. Run it before and after changing the prompt, the tools or the model. Never copy its sentences into the prompt
 - `evals/models.md`: the comparison of models, and what Gemma would need
 

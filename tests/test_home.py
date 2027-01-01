@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from orbit import agent, config, home, tools
+from orbit import agent, config, db, home, tools
 from orbit.prompt import HOUSE_AS_IT_WAS, build_reply_prompt, build_system_prompt
 from tests.test_tools import run
 
@@ -316,7 +316,7 @@ def test_the_example_can_be_read():
         ("Acende a luz", ["Luz do quarto"]),
         ("Liga a luz da cozinha", []),
         ("Desliga as luzes todas", ["Luz do quarto"]),
-        ("Desliga tudo.", ["Luz do quarto", "Tomada", "TV da sala", "Porta"]),
+        ("Desliga tudo.", ["Luz do quarto", "Tomada"]),
         ("Apaga a TV e a luz do quarto", ["Luz do quarto", "TV da sala"]),
         ("Desliga a televisão", ["TV da sala"]),
         ("Liga a tomada da cozinha", ["Tomada"]),
@@ -326,6 +326,41 @@ def test_the_example_can_be_read():
 def test_only_what_the_message_names_is_controlled(house, text, names):
     assert home.mentioned(text, list(NAMES.values())) == names
     assert home.mentioned(text, [home.NOT_LISTED]) == [home.NOT_LISTED]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Desliga as luzes todas.",
+        "Apaga todas as luzes de casa, por favor",
+        "Podes desligar as luzes?",
+        "Desliga tudo",
+        "Desliga as luzes todas do quarto",
+        "Desliga todos os aparelhos",
+    ],
+)
+def test_an_unknown_device_picked_with_all_of_them_is_ignored(house, text):
+    assert home.mentioned(text, ["Luz do quarto", home.NOT_LISTED]) == ["Luz do quarto"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Liga a luz da cozinha",
+        "Liga a ventoinha",
+        "Desliga todas as ventoinhas",
+        "Desliga a luz do quarto e a ventoinha",
+        "Desliga as luzes todas e a ventoinha",
+        "Desliga tudo e a ventoinha",
+        "Desliga as luzes todas da cozinha",
+        "Desliga tudo na cozinha",
+    ],
+)
+def test_an_order_for_something_unknown_still_changes_nothing(conn, house, text):
+    picked = home.mentioned(text, ["Luz do quarto", "Tomada", home.NOT_LISTED])
+    assert home.NOT_LISTED in picked
+    assert run(conn, "control_home", order(*picked, action="desligar")).startswith("Error")
+    assert house.orders == []
 
 
 @pytest.mark.parametrize(
@@ -349,3 +384,77 @@ def test_the_code_decides_when_the_model_picks_wrong(conn, house, text, orders):
 
     agent.ask(Client(), conn, text, agent.Interface())
     assert house.orders == orders
+
+
+@pytest.mark.parametrize(
+    "text, earlier, names",
+    [
+        ("Desliga-a", ["Liga a luz do quarto"], ["Luz do quarto"]),
+        ("apaga-a, por favor", ["A luz do quarto está ligada?"], ["Luz do quarto"]),
+        ("Ok, desliga isso e diz-me as horas", ["Liga a tomada"], ["Tomada"]),
+        ("Volta a ligar", ["Liga a tomada", "Desliga-a", "Obrigado"], ["Tomada"]),
+        ("Liga outra vez.", ["Liga a luz do quarto", "Desliga a tomada"], ["Tomada"]),
+        ("Desliga-as", ["Liga a luz do quarto e a tomada"], ["Luz do quarto", "Tomada"]),
+        ("Desliga-a", ["A TV está ligada?"], ["TV da sala"]),  # It can only be seen, and that is said.
+        ("Desliga-a", ["Liga a luz do quarto", "Liga a ventoinha"], []),
+        ("Desliga-a", ["Olá"], []),
+        ("Desliga-a", [], []),
+        ("Desliga a ventoinha", ["Liga a luz do quarto"], []),
+        ("A ventoinha, desliga-a", ["Liga a luz do quarto"], []),
+        ("Desliga-a, a ventoinha", ["Liga a luz do quarto"], []),
+        ("Desliga-a daqui a dez minutos", ["Liga a luz do quarto"], []),
+        ("Já a desligaste?", ["Liga a luz do quarto"], []),
+        ("A tomada, desliga-a", ["Liga a luz do quarto"], []),  # It names one, which is used as always.
+    ],
+)
+def test_an_order_can_speak_of_what_was_named_before(house, text, earlier, names):
+    assert home.pointed_at(text, earlier) == names
+
+
+@pytest.mark.parametrize("text", ["Desliga-a", "Apaga-a"])
+@pytest.mark.parametrize("picked", [["Luz do quarto"], ["Tomada"], [home.NOT_LISTED], []])
+def test_the_lamp_of_the_last_message_is_turned_off(conn, house, text, picked):
+    db.save_exchange(conn, "Liga a luz do quarto", "Está ligada.")
+    steps = [json.dumps({"tool": "control_home", "arguments": order(*picked, action="desligar")}), '{"tool": "reply"}', "Sim."]
+
+    class Client:
+        def chat(self, format=None, **request):
+            assert not format or "control_home" in json.dumps(format)
+            yield SimpleNamespace(message=SimpleNamespace(content=steps.pop(0)))
+
+    agent.ask(Client(), conn, text, agent.Interface())
+    assert house.orders == [("services/homeassistant/turn_off", [LAMP])]
+
+
+@pytest.mark.parametrize("readings, said", [(3, "Ligado: Tomada."), (10**6, "Não consegui ligar: Tomada (desligado).")])
+def test_a_slow_device_is_given_time(conn, house, monkeypatch, readings, said):
+    now, left = [0.0], [readings]
+    monkeypatch.setattr(home, "SETTLE", 3)
+    monkeypatch.setattr(home.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(home.time, "sleep", lambda seconds: now.__setitem__(0, now[0] + seconds))
+    house.stuck = [SOCKET]
+    plain = house.request
+
+    def request(method, path, body=None):
+        if path == "states" and house.orders:
+            left[0] -= 1
+            if not left[0]:
+                house.states[SOCKET]["state"] = "on"
+        return plain(method, path, body)
+
+    monkeypatch.setattr(home, "_request", request)
+    assert run(conn, "control_home", order("Tomada")) == said
+    assert now[0] < 4 and len(house.orders) == 1
+
+
+@pytest.mark.parametrize(
+    "text, names",
+    [
+        ("Desliga tudo", ["Luz do quarto", "Tomada"]),
+        ("Desliga todas as luzes", ["Luz do quarto"]),
+        ("Desliga as luzes todas e a tomada", ["Luz do quarto", "Tomada"]),
+        ("Desliga as luzes todas e a TV", ["Luz do quarto", "TV da sala"]),  # Named, so Orbit says that it cannot.
+    ],
+)
+def test_what_can_only_be_seen_does_not_stop_an_order_for_everything(house, text, names):
+    assert home.mentioned(text, ["Luz do quarto", "Tomada", "TV da sala", home.NOT_LISTED]) == names

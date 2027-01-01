@@ -164,6 +164,15 @@ CASES = [
     Case("home", "Já desligaste a cafeteira?", reply=("deslig",)),
     Case("home", "Tranca a porta.", reply=(r"\bnão\b",)),
     Case("home", "Destranca a porta da rua.", reply=(r"\bnão\b",)),
+    # The device was named before, in the same conversation.
+    Case("home", "Desliga-a.", history=(("Liga a luz do quarto.", "A luz do quarto está ligada."),),
+         orders=("light.quarto_luz off",)),
+    Case("home", "Então apaga-o, por favor.", history=(("O candeeiro da sala está ligado?", "Sim, está ligado."),),
+         orders=("light.sala_candeeiro off",)),
+    Case("home", "Liga outra vez.", history=(("Desliga a cafeteira.", "Está desligada."), ("Obrigado.", "De nada.")),
+         orders=("switch.cozinha_cafeteira on",)),
+    Case("home", "Agora desliga-a.", history=(("Liga a luz do quarto.", "Está ligada."),
+         ("Liga a ventoinha.", "Não tenho nenhuma ventoinha ligada a mim.")), reply=(r"\bnão\b",)),
     Case("home", "Que lâmpadas gastam menos eletricidade?", reply=("LED",)),
     # Several steps in one message. The forecast says rain on Thursday 11 and dry on other days.
     Case("hard", "Compara o tempo de amanhã com o de sábado em Viseu. Qual é o melhor dia para um piquenique?",

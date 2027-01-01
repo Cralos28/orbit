@@ -5,6 +5,7 @@ Only lights and sockets can be turned on and off. The other devices can only be 
 
 import re
 import threading
+import time
 
 import httpx
 
@@ -12,6 +13,8 @@ from orbit import config
 from orbit.context import stem, stems
 
 TIMEOUT = 15
+SETTLE = 3  # Seconds that a device may take to say that it changed.
+LOOK_AGAIN = 0.3
 MAX_DEVICES = 30
 MAX_STATE = 60
 CONTROLLED = ("light", "switch")
@@ -35,7 +38,16 @@ ROOMS = {
     "despensa lavandaria marquise terraço".split()
 }
 LIGHTS = {"luz", "luzes", stem("lâmpada")}
+# "Desliga-a", "apaga isso" or "liga outra vez" speak of something named before.
+ORDER = re.compile(r"\b((des)?lig(a|ar|as|uem?)|acend(e|er|es|am?)|apag(a|ar|as|uem?))\b", re.IGNORECASE)
+POINTING = {
+    stem(word)
+    for word in "a o as os la lo las los ela ele elas eles isso isto essa esse esta este agora já então outra vez de novo "
+    "novamente volta também por favor se faz faxavor podes lá mas ok sim orbit hey".split()
+}
 EVERYTHING = {"tudo", stem("aparelhos"), stem("dispositivos")}
+# Besides names and POINTING, all that an order for every light or device may say.
+WHOLE_HOUSE = LIGHTS | EVERYTHING | {stem(word) for word in "todas todos toda todo de da do das dos na no em casa e".split()}
 
 STATES = {
     "on": "ligado",
@@ -175,7 +187,50 @@ def mentioned(text, names):
             return False
         return bool(said & (words | EVERYTHING) or (name in lights and said & LIGHTS))
 
-    return [name for name in names if name == NOT_LISTED or any(fits(name, said) for said in parts)]
+    found = [name for name in names if name == NOT_LISTED or any(fits(name, said) for said in parts)]
+    known = [name for name in found if name != NOT_LISTED]
+    if not known or not _asks_for_all(text, known):
+        return found
+    # Asked for all the lights, the model also picked "outro aparelho", which refused the whole order. So did a TV,
+    # which can only be seen, when the message does not name it.
+    named = set().union(*parts) - ROOMS
+    return [name for name in known if name in controlled() or _words(name) & named] or known
+
+
+def _asks_for_all(text, known):
+    """Tell whether the message asks for all the lights, or everything, and speaks of nothing that is unknown."""
+    said = re.findall(r"\w+", ORDER.sub(" ", re.sub(r"\btv\b", "televisão", text.lower())))
+    plain = {stem(word) for word in said}
+    every = {"tudo", "luzes"} & set(said) or ({"todas", "todos"} & set(said) and plain & (LIGHTS | EVERYTHING))
+    return bool(every) and plain <= WHOLE_HOUSE | POINTING | set().union(*map(_words, known))
+
+
+def pointed_at(text, earlier):
+    """Return the devices that an order such as "desliga-a" speaks of, or nothing if it names one or is not an order.
+
+    `earlier` are the messages of the user in this conversation, oldest first. An order for something that Orbit
+    does not know also counts: after "liga a ventoinha", "desliga-a" must not turn off the lamp named before it.
+    """
+    names = [name for device, name in devices().items() if not device.startswith("person.")]
+    if not _points_back(text) or mentioned(text, names):
+        return []
+    for said in reversed(earlier):
+        if _points_back(said) and not mentioned(said, names):
+            continue
+        found = mentioned(said, names)
+        if found or ORDER.search(said):
+            return found
+    return []
+
+
+def _points_back(text):
+    """Tell whether there is an order, and nothing up to it that may be the name of something."""
+    clauses = re.split(r"[;.!?]|\be\b", text)
+    orders = [place for place, clause in enumerate(clauses) if ORDER.search(clause)]
+    if not orders:
+        return False
+    said = ORDER.sub(" ", " ".join(clauses[: orders[-1] + 1]))
+    return all(stem(word) in POINTING for word in re.findall(r"\w+", said.lower()))
 
 
 def _words(text):
@@ -214,7 +269,7 @@ def control(names, action, when=NOW):
     ready = [device for device in chosen if found.get(device, {}).get("state", NO_CONNECTION) != NO_CONNECTION]
     if ready:
         _request("POST", f"services/homeassistant/{service}", {"entity_id": ready})
-        found = _read()
+        found = _read_changed(ready, wanted)
     right = [device for device in ready if found.get(device, {}).get("state") == wanted]
     lines = [f"{done}: {', '.join(chosen[device] for device in right)}."] if right else []
     lines += [
@@ -223,6 +278,16 @@ def control(names, action, when=NOW):
         if device not in right
     ]
     return "\n".join(lines)
+
+
+def _read_changed(changed, wanted):
+    """Read the devices after an order. Some lamps take a moment to answer, so they are given time to do it."""
+    end = time.monotonic() + SETTLE
+    while True:
+        found = _read()
+        if all(found.get(device, {}).get("state") == wanted for device in changed) or time.monotonic() >= end:
+            return found
+        time.sleep(LOOK_AGAIN)
 
 
 def _read():
