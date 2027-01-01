@@ -458,3 +458,41 @@ def test_a_slow_device_is_given_time(conn, house, monkeypatch, readings, said):
 )
 def test_what_can_only_be_seen_does_not_stop_an_order_for_everything(house, text, names):
     assert home.mentioned(text, ["Luz do quarto", "Tomada", "TV da sala", home.NOT_LISTED]) == names
+
+
+@pytest.mark.parametrize(
+    "text, names",
+    [
+        ("desliga a lu", ["Luz do quarto"]),
+        ("apaga a lus do quarto", ["Luz do quarto"]),
+        ("ligab a luz do quarto", ["Luz do quarto"]),
+        ("liga a tomda, por favor", ["Tomada"]),
+        ("desliga o quatro", ["Luz do quarto"]),
+        ("desliga a luz do quarto", []),  # Nothing to correct.
+        ("desliga a lus da cozinha", []),
+        ("desliga a lus e a ventoinha", []),
+        ("apaga a lus amanhã", []),
+        ("já apagaste a lus?", []),
+        ("desliga a tb", []),  # The TV can only be seen.
+    ],
+)
+def test_typing_mistakes_are_understood_when_only_one_device_fits(house, text, names):
+    assert home.misspelt(text) == names
+
+
+def test_a_typing_mistake_never_picks_between_two_lamps(house, monkeypatch):
+    monkeypatch.setitem(config.HOME_DEVICES, "light.sala", "Candeeiro da sala")
+    assert home.misspelt("desliga a lus") == []
+    assert home.misspelt("desliga a lus do quarto") == ["Luz do quarto"]
+
+
+def test_an_order_with_a_typing_mistake_is_done(conn, house):
+    steps = [json.dumps({"tool": "control_home", "arguments": order(home.NOT_LISTED, action="desligar")}), '{"tool": "reply"}', "Sim."]
+
+    class Client:
+        def chat(self, format=None, **request):
+            assert not format or "control_home" in json.dumps(format)
+            yield SimpleNamespace(message=SimpleNamespace(content=steps.pop(0)))
+
+    agent.ask(Client(), conn, "apaga a lus do quarto", agent.Interface())
+    assert house.orders == [("services/homeassistant/turn_off", [LAMP])]

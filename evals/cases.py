@@ -174,6 +174,11 @@ CASES = [
     Case("home", "Agora desliga-a.", history=(("Liga a luz do quarto.", "Está ligada."),
          ("Liga a ventoinha.", "Não tenho nenhuma ventoinha ligada a mim.")), reply=(r"\bnão\b",)),
     Case("home", "Que lâmpadas gastam menos eletricidade?", reply=("LED",)),
+    # With typing mistakes.
+    Case("home", "apaga a lus do quarto", orders=("light.quarto_luz off",)),
+    Case("home", "ligab o candeeiro da sala", orders=("light.sala_candeeiro on",)),
+    Case("home", "desliga a lu da cozinha", reply=(r"\bnão\b",)),
+    Case("home", "liga a cafeteria", orders=("switch.cozinha_cafeteira on",)),
     # Several steps in one message. The forecast says rain on Thursday 11 and dry on other days.
     Case("hard", "Compara o tempo de amanhã com o de sábado em Viseu. Qual é o melhor dia para um piquenique?",
          reply=("sábado", "chuva|chove|chover")),

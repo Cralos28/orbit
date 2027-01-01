@@ -51,6 +51,11 @@ model, `embeddinggemma`, turns each text into 768 numbers, and the closest texts
 in Python. It runs on the processor (about 30 ms), because the graphics card is full. Without it, the search is by
 words. All memories are always sent.
 
+Not everything said is of use later. The code marks as passing what was only true or needed at that moment: greetings, orders to
+the house, weather, sums, calendar, the time, and answers that failed (`orbit/passing.py`). They still count in the current
+conversation, but the search and the drawing of Orbit leave them out. Nothing is deleted, and a message that tells something about
+the user is always kept. When a question is asked again and gets the same answer, only the newest counts.
+
 A memory keeps the day it was told and, if it has one, its last day: "estou de férias até dia 10" is saved with the
 full date, worked out by the code, and is no longer used after it. Deleting a memory also hides the conversations
 about it, for ever, and the confirmation lists them. Replacing one hides nothing.
@@ -60,6 +65,10 @@ out of the others, because the model saved 23 of 38 facts by itself. After an an
 separate question to the model looks for something lasting about the user in the message. If there is, the page asks
 "Queres que me lembre disto?". Only a yes saves it, and a refused fact is kept in the database so that it is not
 suggested again. The terminal has no suggestions.
+When the message answers something that Orbit asked, the question is read with it: "Braga", after "em que cidade vives?", becomes
+"Vive em Braga". The home is found by the code, and the rest by the model.
+The conversations of before that are read once, after the answers, and what they tell about the user is offered in the same way.
+Asked what it knows about the user, the code lists the memories or, without any, says how to teach it.
 
 When a memory is saved, another question to the model looks for an older one that is no longer true, and Orbit asks
 "Troco 'Vive em Braga' por 'Vive em Leiria'?", also in the terminal. Only a yes deletes the old one.
@@ -110,6 +119,7 @@ order was for something that Orbit does not know, nothing is changed.
 The model must be able to pick a device that cannot be controlled, "outro aparelho" and "mais tarde", which the code refuses.
 Without them, asked for a lamp that does not exist, it turned on everything else. The code then keeps only the devices
 that the message names, and only if it is an order: "Já desligaste a luz?" changes nothing.
+An order with a typing mistake, such as "apaga a lus", is understood only if all its other words are and a single device fits.
 
 Only if `NEWS_ENABLED=true` in `.env`, the first time the page opens each day, from 6:00, it shows the summary of the
 day: two news for each area (AI, software development, Salesforce).
@@ -184,13 +194,14 @@ by name, because it mixed up their numbers.
 - `orbit/context.py`: chooses the messages the model sees: the recent ones that fit in
   `CONTEXT_TOKENS`, and excerpts of older ones. Also finds the conversations about a memory
 - `orbit/meaning.py`: search by meaning. Each conversation is prepared once, before the next message is answered
+- `orbit/passing.py`: tells which exchanges are of no use later, and sorts once those saved before it existed
 - `orbit/dates.py`: turns "amanhã", "sexta-feira" or "15 de abril" into dates, and the end of a
   fact into a full date. The model never does date maths
 - `orbit/db.py`: SQLite, in `data/orbit.db`
 - `orbit/prompt.py`: system prompt. The code, not the model, tells the user what was deleted. Deleting a
   memory removes its text from the log
 - `tests/`: tests, using a fake model
-- `evals/`: 90 sentences with the right outcome, run on the real model at a fixed date with made-up weather, events,
+- `evals/`: 94 sentences with the right outcome, run on the real model at a fixed date with made-up weather, events,
   house and web pages. Run it before and after changing the prompt, the tools or the model. Never copy its sentences into the prompt
 - `evals/models.md`: the comparison of models, and what Gemma would need
 
@@ -271,6 +282,11 @@ Looked into on 2026-12-30, and left as it is:
 - **Another way of storing the conversations**: a controlled study (arXiv 2606.29914) found that searching the original
   text is as good as Mem0, which costs 50 times more. The search takes 0.02 s with 1000 conversations, 0.2 s with
   10 000 and 1.1 s with 50 000. Keep the vectors in memory, or use `sqlite-vec`, only when it gets near 10 000.
+
+Measured on 2027-01-01, when Carlos saw points that only said "olá": of his 27 exchanges, 4 were worth finding later, and there were no
+memories. None of the 72 useful conversations of `evals/recall.py` is left out, and the search finds the same as before. Repeated
+conversations are at least 0.91 alike, and different ones at most 0.79. With 32 answers to questions of Orbit, `qwen3.5:4b` was
+right in 29. An audit of Mem0 (issue 4573) found 97.8% of junk in 10 134 memories, for lack of a filter.
 
 Not to copy from OpenJarvis, compared on 2026-12-28: its web server confirms actions by itself, and its email agent lets
 the model decide which actions need no approval.

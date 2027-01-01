@@ -4,7 +4,7 @@ import json
 import re
 from datetime import datetime
 
-from orbit import db, home, humour, llm, tools
+from orbit import db, home, humour, llm, passing, tools
 from orbit.context import build_history
 from orbit.prompt import ASKED_TO_CHANGE_HOUSE, build_reply_prompt, build_system_prompt
 
@@ -33,6 +33,9 @@ STEP_OPTIONS = {"temperature": 0, "presence_penalty": 0, "num_predict": 300}
 # At 0.5 the 4B model got more facts wrong. At 0 the answers would always be the same.
 REPLY_OPTIONS = {"temperature": 0.2, "presence_penalty": 0}
 NOTHING_DELETED = "Não apaguei nada."
+# Both are written by the code. The model only said that it had no memories, or told them as if Orbit were the user.
+KNOWN = "O que guardei sobre ti:"
+NOTHING_KNOWN = "Ainda não sei nada sobre ti. Podes ensinar-me: diz, por exemplo, “lembra-te que sou vegetariano”, e eu guardo."
 STOPPED = "Parei. O que já estava feito mantém-se."
 STOPPED_WRITING = "… (parado)"
 GAVE_UP = (
@@ -94,7 +97,7 @@ def ask(client, conn, text, interface):
     ]
     turn = Turn(client, conn, text, messages, interface)
     earlier = [message["content"] for message in history if message["role"] == "user"]
-    turn.pointed_at = home.pointed_at(text, earlier)
+    turn.pointed_at = home.pointed_at(text, earlier) or home.misspelt(text)
     try:
         turn.run()
     except Stopped:
@@ -104,6 +107,9 @@ def ask(client, conn, text, interface):
     if turn.forgot:
         # This exchange names the forgotten fact too, so the model must not see it again.
         db.hide_exchanges(conn, [exchange])
+    before = next((m["content"] for m in reversed(history) if m["role"] == "assistant"), "")
+    if passing.is_passing(text, answer, turn.ran, before):
+        db.mark_passing(conn, [exchange])
     return answer
 
 
@@ -117,7 +123,8 @@ class Turn:
         self.messages = messages
         self.interface = interface
         self.results = []
-        self.pointed_at = []  # The devices that "desliga-a" speaks of.
+        self.pointed_at = []  # The devices that "desliga-a" speaks of, or an order with a typing mistake.
+        self.ran = set()  # Names of the tools that ran.
         self.used = set()  # Capabilities of the tools that ran.
         self.waited = False  # A search, or the calendar, was already told to wait for the rest.
         self.said = []
@@ -134,6 +141,8 @@ class Turn:
         With Ollama's normal tool calling, the local model often said it had done something
         without calling anything. Forcing a JSON choice at each step avoids that.
         """
+        if passing.asks_about_user(self.question):
+            return self._tell_memories()
         already_called = set()
         # The user decides what is remembered. The page offers the rest after the answer.
         left_out = [] if ASKED_TO_REMEMBER.search(self.question) else ["save_memory"]
@@ -183,6 +192,13 @@ class Turn:
         self.messages.append({"role": "assistant", "content": step})
         self.messages.append({"role": "tool", "tool_name": name, "content": content})
 
+    def _tell_memories(self):
+        memories = db.list_memories(self.conn)
+        if not memories:
+            return self.say(NOTHING_KNOWN)
+        self.interface.show_use("memories", [memory["id"] for memory in memories])
+        self.say("\n".join([KNOWN, *(f"- {memory['content'].rstrip('.')}." for memory in memories)]))
+
     def _run_tool(self, name, arguments):
         if name == tools.CONTROL_HOME and isinstance(arguments.get("devices"), list):
             picked = arguments["devices"]
@@ -194,6 +210,7 @@ class Turn:
             self.interface.show_use(capability, ids)
         result = tools.run(self.conn, name, arguments, self.interface.confirm)
         self.results.append(result)
+        self.ran.add(name)
         self.used.add(capability)
         if result.startswith(tools.DELETED):
             # What was deleted is always stated by the code, not the model.

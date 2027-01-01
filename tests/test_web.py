@@ -347,7 +347,7 @@ def facts(site, monkeypatch):
     """Messages are answered, and each one tells the fact that is its own text."""
     seen = []
 
-    def find(client, text, known, interrupted):
+    def find(client, text, known, interrupted, before):
         seen.append(list(known))
         return None if text in known else text
 
@@ -389,6 +389,56 @@ def test_a_new_message_drops_the_suggestion(site, facts):
     site.post("/api/messages", {"text": "Tem um cão"})
     assert site.post("/api/suggestion/answer", {"id": old["id"], "accepted": True})[0] == 409
     assert site.post("/api/suggestion/answer", {"id": old["id"], "accepted": "sim"})[0] == 400
+
+
+def test_an_answer_is_read_with_what_orbit_had_asked(site, monkeypatch):
+    seen = []
+    monkeypatch.setattr(web.suggest, "find", lambda client, text, known, interrupted, before: seen.append((text, before)))
+
+    def answer(client, conn, text, page):
+        db.save_exchange(conn, text, "Em que cidade vives?")
+        return "Em que cidade vives?"
+
+    site.script(answer)
+    for text in ("Vai chover onde moro?", "Braga"):
+        site.post("/api/messages", {"text": text})
+        suggestion(site)
+    assert seen == [("Vai chover onde moro?", None), ("Braga", ["Vai chover onde moro?", "Em que cidade vives?"])]
+
+
+def test_facts_told_long_ago_are_offered_once_and_after_the_new_ones(site, facts, monkeypatch):
+    monkeypatch.setattr(web.suggest, "outdated", lambda *args: None)
+    conn = db.connect(site.path)
+    for text in ("É canhoto", "Tem um cão"):
+        conn.execute("INSERT INTO unread_messages VALUES (?)", (db.save_exchange(conn, text, "Certo"),))
+    conn.commit()
+    conn.close()
+    assert suggestion(site) is None  # Only after an answer.
+
+    site.post("/api/messages", {"text": "Toca piano"})
+    for fact, accepted in (("Toca piano", True), ("É canhoto", True), ("Tem um cão", False)):
+        found = suggestion(site)
+        assert found["fact"] == fact
+        site.post("/api/suggestion/answer", {"id": found["id"], "accepted": accepted})
+    site.post("/api/messages", {"text": "Tem um cão"})
+    assert suggestion(site) is None
+    memories = json.loads(site.request("GET", "/api/state")[1])["memories"]
+    assert [memory["content"] for memory in memories] == ["Toca piano", "É canhoto"]
+
+
+def test_old_conversations_are_read_after_an_answer_that_used_memories(site, facts):
+    conn = db.connect(site.path)
+    conn.execute("INSERT INTO unread_messages VALUES (?)", (db.save_exchange(conn, "É canhoto", "Certo"),))
+    conn.commit()
+    conn.close()
+
+    def tell(client, conn, text, page):
+        page.show_use("memories", [1])
+        return "Certo"
+
+    site.script(tell)
+    site.post("/api/messages", {"text": "Toca piano"})
+    assert suggestion(site)["fact"] == "É canhoto"
 
 
 def test_no_suggestion_after_using_memories_or_stopping(site, facts):

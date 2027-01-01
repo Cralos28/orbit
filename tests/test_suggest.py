@@ -96,3 +96,64 @@ def test_keeps_memories_that_can_both_be_true():
 def test_a_memory_is_not_compared_with_itself():
     found, model = outdated("none", memories=HOMES[1:], fact="Vive em Braga")
     assert (found, model.requests) == (None, [])
+
+
+TALK = ("como vai estar o tepo onde moro?", "Para saber o tempo onde vives, podes indicar-me o nome da cidade.")
+
+
+@pytest.mark.parametrize(
+    "text, fact",
+    [
+        ("arcozelo, valença", "Vive em Arcozelo, Valença"),
+        ("no Porto.", "Vive no Porto"),
+        ("é vila nova de gaia", "Vive em Vila Nova de Gaia"),
+    ],
+)
+def test_the_home_is_found_without_the_model(text, fact):
+    model = Model()
+    assert suggest.find(model, text, [], lambda: False, TALK) == fact
+    assert suggest.find(model, text, [fact], lambda: False, TALK) is None
+    assert model.requests == []
+
+
+@pytest.mark.parametrize("text", ["não sei", "deixa estar", "moro em Braga", "Porto mas trabalho em Gaia", "4435 Rio Tinto"])
+def test_other_answers_about_the_home_are_left_to_the_model(text):
+    model = Model()
+    suggest.find(model, text, [], lambda: False, TALK)
+    assert len(model.requests) == 1
+
+
+def test_the_model_reads_an_answer_with_what_was_asked():
+    model = Model(fact="A mulher gosta de jardinagem", about="family")
+    talk = ("Que prenda dou à minha mulher?", "De que é que ela gosta?")
+    assert suggest.find(model, "jardinagem", [], lambda: False, talk) == "A mulher gosta de jardinagem"
+    prompt, text = [m["content"] for m in model.requests[0]["messages"]]
+    assert prompt == suggest.ANSWER_PROMPT
+    assert all(part in text for part in (*talk, "jardinagem"))
+
+
+def test_a_place_for_one_request_is_not_a_home():
+    model = Model(fact="", about="nobody", lasts="none")
+    assert suggest.find(model, "Évora", [], lambda: False, ("Que tempo faz amanhã?", "Em que cidade?")) is None
+
+
+def test_what_orbit_offers_is_not_a_question_to_answer():
+    model = Model()
+    suggest.find(model, "Tenho dois gatos.", [], lambda: False, ("Olá", "Olá, Carlos. Como posso ajudar-te hoje?"))
+    assert model.requests[0]["messages"][0]["content"] == suggest.PROMPT
+
+
+def test_the_same_home_is_not_suggested_twice():
+    assert suggest.find(Model(), "arcozelo, valenca", ["Mora em Arcozelo, em Valença"], lambda: False, TALK) is None
+
+
+def test_an_old_fact_is_dropped_when_it_ends_or_something_newer_is_known(monkeypatch):
+    memories = [{"content": "Vive em Faro"}]
+
+    def old(fact, lasts="years"):
+        return suggest.find_old(Model(fact=fact, lasts=lasts), "Uma mensagem antiga.", memories, [], lambda: False)
+
+    monkeypatch.setattr(suggest, "outdated", lambda client, fact, memories, interrupted: memories[0] if "Vive" in fact else None)
+    assert old("Tem dois gatos") == "Tem dois gatos"
+    assert old("Vive em Braga") is None
+    assert old("Está de férias até 3 de maio de 2030", "days") is None

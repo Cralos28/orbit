@@ -8,12 +8,13 @@ import json
 import re
 from datetime import date
 
-from orbit import llm
+from orbit import llm, passing
 from orbit.context import stems
 from orbit.dates import settle_end
 
 # "Tem de entregar o IRS até sexta" is something to do, not a fact.
 TO_DO = re.compile(r"(tem|terá) (de|que)|precisa|deve\b|falta", re.IGNORECASE)
+UNTIL = re.compile(r"\baté\b", re.IGNORECASE)  # In an old message, that day may be over.
 MAX_TEXT = 600  # Longer messages are usually pasted from somewhere else.
 OPTIONS = {"temperature": 0, "presence_penalty": 0, "num_predict": 100}
 SCHEMA = {
@@ -49,6 +50,31 @@ Examples:
 "A Sofia tem um barco." -> {"fact": "A Sofia tem um barco", "about": "other", "lasts": "years"}
 "Quanto custa um barco?" -> {"fact": "", "about": "nobody", "lasts": "none"}"""
 
+# "Braga" says nothing alone, but it does after "vai chover onde moro?" and "em que cidade moras?".
+ANSWER_PROMPT = """Read a short talk between a user and an assistant. The assistant asked something and the user answered.
+In "fact" write what the answer tells about the user's own life, as a short sentence in European Portuguese
+without a subject, or "". Use the questions to understand it: when they speak of where the user lives or works, of their
+family, or of what they have, do, like or cannot eat, the answer is a fact about that.
+When the answer only chooses a place, a thing or a detail for this one request, the fact is "".
+In "about" say whose life it is: "user", "family", "other" or "nobody".
+In "lasts" say how long the fact stays true: "years", "days", or "none" when there is no fact.
+Examples:
+User: "Há farmácias abertas ao pé de minha casa?" Assistant: "Para procurar farmácias onde moras, podes dizer-me o nome da zona." User: "arroios, lisboa" -> {"fact": "Mora em Arroios, Lisboa", "about": "user", "lasts": "years"}
+User: "Há farmácias abertas?" Assistant: "Em que zona?" User: "arroios, lisboa" -> {"fact": "", "about": "nobody", "lasts": "none"}
+User: "Que livro ofereço ao meu pai?" Assistant: "Que temas lhe interessam?" User: "história" -> {"fact": "O pai gosta de história", "about": "family", "lasts": "years"}
+User: "Sugere um livro." Assistant: "Sobre que tema?" User: "história" -> {"fact": "", "about": "nobody", "lasts": "none"}
+User: "A que horas saio para a escola?" Assistant: "Onde estudas?" User: "em Tomar" -> {"fact": "Estuda em Tomar", "about": "user", "lasts": "years"}
+User: "Sugere um chá." Assistant: "Dormes bem?" User: "não, acordo quase todas as noites" -> {"fact": "Acorda quase todas as noites", "about": "user", "lasts": "years"}
+User: "Quando acaba?" Assistant: "O que é que acaba?" User: "a garantia do telemóvel" -> {"fact": "", "about": "nobody", "lasts": "none"}
+User: "Quanto tempo demora a viagem?" Assistant: "De onde até onde?" User: "de Tomar a Lagos" -> {"fact": "", "about": "nobody", "lasts": "none"}"""
+# The home is found by the code: with one typing mistake in the question, the model missed it.
+HOME = re.compile(r"\b(moro|vivo|moras|vives)\b")
+ASKED_PLACE = re.compile(r"\b(cidade|zona|localidade|terra|freguesia|concelho|onde (tu )?(moras|vives))\b")
+PLACE = re.compile(r"(?:(?:moro|vivo|é|e|fica) )?(?:(em|no|na|nos|nas) )?([^\W\d][\w' -]+(?:, ?[^\W\d][\w' -]+)?)[.!]?", re.IGNORECASE)
+NOT_A_PLACE = re.compile(r"^(sim|nao|ola|ok|deixa|esquece|obrigad\w|para|cancela|aqui|ali|em casa|na minha)\b")
+SMALL_WORDS = {"de", "da", "do", "das", "dos", "e", "a", "o"}
+ANSWERED = 'User: "{question}" Assistant: "{answer}" User: "{text}"'
+
 OUTDATED_PROMPT = """A personal assistant keeps facts about its user. A new fact has just been saved.
 In "closest" copy the old fact that speaks of the same thing as the new one, or "none".
 In "both_true" say whether that old fact can still be true now that the new one is.
@@ -63,21 +89,49 @@ Old: "Joga xadrez". New: "É arquiteto" -> {"closest": "none", "both_true": true
 NONE = "none"
 
 
-def find(client, text, known, interrupted):
+def find(client, text, known, interrupted, before=None):
     """Return a lasting fact that the message tells about the user, or None.
 
     A fact also lasts when it says until when, as in "Está de férias até dia 10". `known` are the
-    facts already saved or refused. Gives up when the user needs the model.
+    facts already saved or refused. `before` is the exchange before the message: if Orbit asked
+    something in it, the message may be the answer. Gives up when the user needs the model.
     """
-    if len(text) > MAX_TEXT or len(text.split()) < 2:
+    answers = bool(before) and passing.asks(before[1]) and not passing.is_question(text)
+    if len(text) > MAX_TEXT or (len(text.split()) < 2 and not answers):
         return None
-    found = _ask(client, PROMPT, text, SCHEMA, interrupted)
+    prompt = ANSWER_PROMPT if answers else PROMPT
+    if answers:
+        home = _home(before, text)
+        if home:
+            return None if _is_known(home, known) else home
+        text = ANSWERED.format(question=before[0][:MAX_TEXT], answer=before[1][:MAX_TEXT], text=text)
+    found = _ask(client, prompt, text, SCHEMA, interrupted)
     if found is None:
         return None
     fact, end = settle_end(" ".join(found["fact"].split()), date.today())
     lasts = found["lasts"] == "years" or (end and not TO_DO.match(fact))
     wanted = fact and lasts and found["about"] in ("user", "family")
     return fact if wanted and not _is_known(fact, known) else None
+
+
+def _home(before, text):
+    """Return where the user lives, if that is what Orbit had asked, or None."""
+    question, answer = map(passing.plain, before)
+    place = PLACE.fullmatch(text.strip())
+    if not (HOME.search(question) or HOME.search(answer)) or not ASKED_PLACE.search(answer) or not place:
+        return None
+    if NOT_A_PLACE.search(passing.plain(text)) or passing.tells(text) or len(text.split()) > 5:
+        return None
+    name = " ".join(word if word in SMALL_WORDS else word[0].upper() + word[1:] for word in place[2].split())
+    return f"Vive {(place[1] or 'em').lower()} {name}"
+
+
+def find_old(client, text, memories, known, interrupted, before=None):
+    """Like `find`, for an old conversation. What is known now is newer, so it is right when they disagree."""
+    fact = find(client, text, known, interrupted, before)
+    if fact is None or UNTIL.search(fact) or outdated(client, fact, memories, interrupted):
+        return None
+    return fact
 
 
 def outdated(client, fact, memories, interrupted):
@@ -117,5 +171,10 @@ def _ask(client, prompt, text, schema, interrupted):
 
 def _is_known(fact, known):
     """Tell whether one of the known facts already has all the subjects of this one."""
-    subjects = stems(fact)
-    return any(fact == other or (subjects and subjects <= stems(other)) for other in known)
+    subjects = _subjects(fact)
+    return any(fact == other or (subjects and subjects <= _subjects(other)) for other in known)
+
+
+def _subjects(fact):
+    """"Vive em Braga" and "Mora em Braga" are the same."""
+    return {"vive" if stem == "mora" else stem for stem in stems(fact)}

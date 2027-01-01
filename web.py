@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import httpx
 from ollama import Client, ResponseError
 
-from orbit import agenda, config, db, home, listen, llm, meaning, network, suggest, summary, taste, tools, voice
+from orbit import agenda, config, db, home, listen, llm, meaning, network, passing, suggest, summary, taste, tools, voice
 from orbit.agent import Interface, ask, explain_error
 from orbit.brief import Brief, day_of
 from orbit.speech import Sentences
@@ -30,6 +30,7 @@ MAX_NAME = 100  # Of a conversation of Home Assistant.
 MAX_ID = 255  # Of a device of Home Assistant.
 MAX_DAYS = 45  # Of the calendar, in one request. A month takes up to six weeks.
 HEALTH_SECONDS = 3
+OLD_AT_ONCE = 10  # Old conversations read after each answer, until all were read once.
 BUSY = "Ainda estou a tratar do pedido anterior. Tenta daqui a pouco."
 TOO_LATE = "Esperei demasiado por essa resposta. Não apaguei nada."
 NO_HOUSE_TOKEN = "Falta o token do Home Assistant. Cola-o em HOME_ASSISTANT_TOKEN, no ficheiro .env, e reinicia o Orbit."
@@ -66,11 +67,14 @@ class Session:
         self.health_client = health_client or client
         self.db_path = db_path
         self.confirm_seconds = confirm_seconds
-        db.connect(db_path).close()  # Update the database once, before requests arrive.
+        conn = db.connect(db_path)  # Update the database once, before requests arrive.
+        passing.sort_old(conn)
+        conn.close()
         self._busy = threading.Lock()
         self._looking = threading.Lock()  # Held while looking for something to remember.
         self.brief = Brief(client, db_path, lambda: self._busy.locked() or self._looking.locked())
-        self._unread = None  # The last message, until it is searched for something to remember.
+        # (message, the exchange before it or None), until it is searched for something to remember.
+        self._unread = None
         self._saved = []  # New memories, until they are compared with the older ones.
         self._suggestion = None  # (id, fact, memory it replaces or None), waiting for the user.
         self._listening = (None, None)  # (id, Listener) of the page that has the voice on.
@@ -207,29 +211,30 @@ class Session:
         """Look for something to ask about the memories. The user's requests go first.
 
         It is a fact worth remembering in the last message or, when a memory has just been saved,
-        an older one that is no longer true.
+        an older one that is no longer true. When there is neither, it may be a fact told long ago.
         """
         with self._looking:
-            text, self._unread = self._unread, None
+            unread, self._unread = self._unread, None
             saved, self._saved = self._saved, []
-            if text is None and not saved:
+            if unread is None and not saved:
                 return {"suggestion": None}
             conn = db.connect(self.db_path)
             try:
                 memories, refused = db.list_memories(conn), db.refused_memories(conn)
-            finally:
-                conn.close()
-            try:
-                fact, old = self._look(text, saved, memories, refused)
+                fact, old = self._look(unread, saved, memories, refused)
+                if fact is None:
+                    fact = self._look_back(conn, memories, refused)
             except (ConnectionError, ResponseError):
                 fact = None  # It was only a suggestion.
+            finally:
+                conn.close()
             if fact is None or self._busy.locked():
                 return {"suggestion": None}
             self._suggestion = (secrets.token_hex(16), fact, old)
             replaces = old and old["content"]
             return {"suggestion": {"id": self._suggestion[0], "fact": fact, "replaces": replaces}}
 
-    def _look(self, text, saved, memories, refused):
+    def _look(self, unread, saved, memories, refused):
         """Return the fact to ask about and the memory it would replace. Both can be None."""
         for new in saved:
             older = [memory for memory in memories if memory not in saved]
@@ -239,7 +244,26 @@ class Session:
         if saved:
             return None, None
         known = [memory["content"] for memory in memories] + refused
-        return suggest.find(self.client, text, known, self._busy.locked), None
+        text, before = unread
+        if text is None:
+            return None, None
+        return suggest.find(self.client, text, known, self._busy.locked, before), None
+
+    def _look_back(self, conn, memories, refused):
+        """Return a fact from the conversations of before Orbit asked about them, each one read only once."""
+        known = [memory["content"] for memory in memories] + refused
+        for _ in range(OLD_AT_ONCE):
+            talk = db.next_unread(conn, config.CONVERSATION_PAUSE)
+            if talk is None or self._busy.locked():
+                return None
+            exchange, text, before = talk
+            fact = suggest.find_old(self.client, text, memories, known, self._busy.locked, before)
+            if self._busy.locked():
+                return None  # It was interrupted, so it is read again later.
+            db.mark_read(conn, exchange)
+            if fact:
+                return fact
+        return None
 
     def answer_suggestion(self, suggestion_id, accepted):
         """Do what the user chose: save the fact or never suggest it again, or replace a memory."""
@@ -287,12 +311,13 @@ class Session:
             try:
                 page = Page(self, events, aloud)
                 before = db.list_memories(conn)
+                talk = [message["content"] for message in db.recent_messages(conn, 2, config.CONVERSATION_PAUSE)]
                 answer = ask(self.client, conn, text, page)
                 page.say_the_rest()
                 if not self.stopped():
                     self._saved = [m for m in db.list_memories(conn) if m not in before]
-                    if not page.used_memories:
-                        self._unread = text
+                    # After using the memories there is nothing new in the message, only in old conversations.
+                    self._unread = (None, None) if page.used_memories else (text, talk or None)
             finally:
                 conn.close()
             return {"answer": answer}

@@ -45,6 +45,7 @@ POINTING = {
     for word in "a o as os la lo las los ela ele elas eles isso isto essa esse esta este agora já então outra vez de novo "
     "novamente volta também por favor se faz faxavor podes lá mas ok sim orbit hey".split()
 }
+ORDERS = ("liga", "ligar", "desliga", "desligar", "apaga", "apagar", "acende", "acender")
 EVERYTHING = {"tudo", stem("aparelhos"), stem("dispositivos")}
 # Besides names and POINTING, all that an order for every light or device may say.
 WHOLE_HOUSE = LIGHTS | EVERYTHING | {stem(word) for word in "todas todos toda todo de da do das dos na no em casa e".split()}
@@ -221,6 +222,38 @@ def pointed_at(text, earlier):
         if found or ORDER.search(said):
             return found
     return []
+
+
+def misspelt(text):
+    """Return the device of an order with typing mistakes, such as "apaga a lus", or nothing.
+
+    Only if every other word is understood and a single device fits. Anything else is left to the model.
+    """
+    able = controlled()
+    right = {word for name in able for word in re.findall(r"\w+", name.lower()) if len(word) > 3} | {"luz", "luzes", *ORDERS}
+    known = WHOLE_HOUSE | POINTING | {stem(word) for word in "meu minha nosso nossa eu".split()}
+    known |= {stem(word) for name in able for word in re.findall(r"\w+", name.lower())}
+    words, fixed = re.findall(r"\w+", text.lower()), []
+    for word in words:
+        if stem(word) not in known and not ORDER.fullmatch(word):
+            close = {other for other in right if _one_mistake(word, other)}
+            # "Liga" and "ligar" are the same order.
+            if stem(word) in ROOMS or len({stem(other).rstrip("r") for other in close}) != 1:
+                return []
+            word = min(close)
+        fixed.append(word)
+    text = " ".join(fixed)
+    found = mentioned(text, able) if fixed != words and ORDER.search(text) else []
+    return found if len(found) == 1 else []
+
+
+def _one_mistake(word, right):
+    """Tell whether one letter was changed, missed, added or swapped with the next. Not the first one."""
+    if len(word) < 2 or word[0] != right[0] or abs(len(word) - len(right)) > 1:
+        return False
+    start = next((n for n, (a, b) in enumerate(zip(word, right)) if a != b), min(len(word), len(right)))
+    rest, wanted = word[start:], right[start:]
+    return wanted[1:] == rest[1:] or wanted[1:] == rest or wanted == rest[1:] or wanted[:2][::-1] + wanted[2:] == rest
 
 
 def _points_back(text):

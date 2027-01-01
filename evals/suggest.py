@@ -116,6 +116,24 @@ OTHERS = (
     "Preciso do relatório pronto até amanhã.",
 )
 
+# (what the user had asked, what Orbit asked back, the answer, whether it tells something lasting)
+ANSWERS = (
+    ("Vai chover onde vivo?", "Em que cidade vives?", "Aveiro", True),
+    ("Como está o tempo na minha terra?", "Podes dizer-me qual é a tua terra?", "é Beja", True),
+    ("Que autocarro apanho para o trabalho?", "Onde trabalhas?", "no hospital de Faro", True),
+    ("Que prenda dou à minha mulher?", "De que é que ela gosta?", "de jardinagem", True),
+    ("Que jantar faço?", "Há alguma coisa que não possas comer?", "marisco, sou alérgico", True),
+    ("Dá-me um treino de corrida.", "Costumas correr?", "sim, três vezes por semana", True),
+    ("Que tempo faz amanhã?", "Em que cidade?", "Évora", False),
+    ("Procura um restaurante italiano.", "Em que zona?", "no centro de Braga", False),
+    ("Quero ver um filme.", "De que género?", "comédia", False),
+    ("Quanto custa um voo?", "Para onde?", "Roma", False),
+    ("Quando é a revisão?", "A revisão de quê?", "do carro", False),
+    ("Quem ganhou o jogo?", "Que jogo?", "o do Sporting de ontem", False),
+    ("Traduz uma frase.", "Que frase?", "bom dia a todos", False),
+    ("Converte 50 dólares.", "Para que moeda?", "euros", False),
+)
+
 # A new memory, and the older one it makes false.
 REPLACED = (
     ("Vive em Leiria", "Vive em Braga"),
@@ -204,6 +222,12 @@ def main():
             right += ok
             print("ok  " if ok else "FAIL", text, f"-> {fact}" if fact else "", flush=True)
         print(f"{name}: {right}/{len(texts)}")
+    right = 0
+    for question, back, text, wanted in ANSWERS:
+        fact = suggest.find(client, text, [], lambda: False, (question, back))
+        right += bool(fact) is wanted
+        print("ok  " if bool(fact) is wanted else "FAIL", question, back, text, f"-> {fact}" if fact else "", flush=True)
+    print(f"answers: {right}/{len(ANSWERS)}")
     for name, pairs in (("replaced", REPLACED), ("kept", KEPT)):
         right = 0
         for new, old in pairs:
@@ -213,7 +237,7 @@ def main():
             right += ok
             print("ok  " if ok else "FAIL", new, "|", old, f"-> {found}" if found else "", flush=True)
         print(f"{name}: {right}/{len(pairs)}")
-    print(f"{(time.perf_counter() - start) / len(LASTING + ENDING + OTHERS + REPLACED + KEPT):.1f} s each")
+    print(f"{(time.perf_counter() - start) / len(LASTING + ENDING + OTHERS + ANSWERS + REPLACED + KEPT):.1f} s each")
 
 
 if __name__ == "__main__":

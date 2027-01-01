@@ -1,9 +1,9 @@
 """Choose what the model sees: recent messages, and older ones about the same subject."""
 
 import re
-import unicodedata
 
 from orbit import config, db, meaning
+from orbit.passing import plain
 
 # Rough size of a token in Portuguese. Low on purpose, so that the text fits.
 CHARS_PER_TOKEN = 3
@@ -37,8 +37,7 @@ def subject_words(text):
 
 def stem(word):
     """Return the start of a word without accents, so that "consultas" also matches "consulta"."""
-    plain = unicodedata.normalize("NFD", word)
-    return "".join(letter for letter in plain if not unicodedata.combining(letter))[:5]
+    return plain(word)[:5]
 
 
 def stems(text):
@@ -67,12 +66,13 @@ def build_history(conn, text, system_prompt):
 
 
 def search(conn, text, skip):
-    """Return the ids of the old exchanges that may help to answer the text, best first.
+    """Return the ids of the old exchanges that may help to answer the text, best first. Those that
+    were only of use when they were said, such as "olá", are left out.
 
     The search by words is only for when there is no model for the search by meaning: when both
     were measured together, the words only added conversations about something else.
     """
-    found = meaning.nearest(conn, text, CLOSE, MAX_EXCERPTS, skip)
+    found = meaning.nearest(conn, text, CLOSE, MAX_EXCERPTS, skip, lasting=True)
     if found is None:
         found = db.search_words(conn, subject_words(text), MAX_EXCERPTS, skip)
     return found

@@ -21,6 +21,12 @@ CREATE TABLE IF NOT EXISTS memories (
 CREATE TABLE IF NOT EXISTS hidden_messages (
     message_id INTEGER PRIMARY KEY
 );
+CREATE TABLE IF NOT EXISTS passing_messages (
+    message_id INTEGER PRIMARY KEY
+);
+CREATE TABLE IF NOT EXISTS unread_messages (
+    message_id INTEGER PRIMARY KEY
+);
 CREATE TABLE IF NOT EXISTS vectors (
     message_id INTEGER PRIMARY KEY,
     model TEXT NOT NULL,
@@ -76,6 +82,9 @@ VISIBLE = (
     "messages.id > (SELECT COALESCE(MAX(message_id), 0) FROM history_cutoffs) "
     "AND messages.id NOT IN (SELECT message_id FROM hidden_messages)"
 )
+# What is worth finding later, see `orbit/passing.py`. The current conversation has the rest too.
+LASTING = "messages.id NOT IN (SELECT message_id FROM passing_messages)"
+SORTED = 2  # Goes up when the old conversations must be sorted again.
 MEMORY_FIELDS = ("id", "content", "created", "until")
 NEWS_FIELDS = ("id", "area", "site", "title", "summary", "url", "published", "interesting", "reason")
 
@@ -167,7 +176,7 @@ def search_words(conn, words, limit, skip):
     rows = conn.execute(
         "SELECT messages.id, role FROM messages_search "
         "JOIN messages ON messages.id = messages_search.rowid "
-        f"WHERE messages_search MATCH ? AND {VISIBLE} "
+        f"WHERE messages_search MATCH ? AND {VISIBLE} AND {LASTING} "
         f"AND messages.id NOT IN (SELECT id FROM messages WHERE {VISIBLE} ORDER BY id DESC LIMIT ?) "
         "ORDER BY messages_search.rank LIMIT ?",
         (query, skip, limit * 2),
@@ -199,6 +208,76 @@ def _hide_exchanges(conn, ids):
     conn.executemany("DELETE FROM vectors WHERE message_id = ?", [(i,) for i in ids])
 
 
+def mark_passing(conn, ids):
+    """Leave these exchanges out of the search and of the page. The current conversation keeps them."""
+    with conn:
+        _mark_passing(conn, ids)
+
+
+def _mark_passing(conn, ids):
+    messages = [(message,) for i in ids for message in (i, i + 1)]
+    conn.executemany("INSERT OR IGNORE INTO passing_messages VALUES (?)", messages)
+
+
+def is_unsorted(conn):
+    """Tell whether the old conversations were not yet sorted into passing and lasting."""
+    return conn.execute("PRAGMA user_version").fetchone()[0] < SORTED
+
+
+def finish_sorting(conn, ids):
+    """Mark the old exchanges that are passing. The others will be read once, to look for facts about the user.
+
+    The vectors are made again, which finds the repeated questions.
+    """
+    with conn:
+        _mark_passing(conn, ids)
+        conn.execute("DELETE FROM vectors")
+        conn.execute(
+            f"INSERT OR IGNORE INTO unread_messages SELECT id FROM messages WHERE role = 'user' AND {VISIBLE} AND {LASTING}"
+        )
+        conn.execute(f"PRAGMA user_version = {SORTED}")
+
+
+def next_unread(conn, pause):
+    """Return the (id, message, exchange before it or None) of the oldest exchange still to be read, or None."""
+    row = conn.execute(
+        "SELECT messages.id, content, unixepoch(created_at) FROM messages JOIN unread_messages ON message_id = messages.id "
+        f"WHERE {VISIBLE} ORDER BY messages.id LIMIT 1"
+    ).fetchone()
+    if row is None:
+        return None
+    exchange, text, seconds = row
+    before = conn.execute(
+        f"SELECT content FROM messages WHERE id IN (?, ?) AND {VISIBLE} AND unixepoch(created_at) >= ? ORDER BY id",
+        (exchange - 2, exchange - 1, seconds - pause * 60),
+    ).fetchall()
+    return exchange, text, [content for content, in before] if len(before) == 2 else None
+
+
+def mark_read(conn, exchange):
+    with conn:
+        conn.execute("DELETE FROM unread_messages WHERE message_id = ?", (exchange,))
+
+
+def exchanges_with_tools(conn, pause):
+    """Return the (id, question, answer, what Orbit had just said, tools that ran) of all the exchanges.
+
+    The log does not say to which exchange an action belongs, but it was saved after the one before.
+    """
+    rows = conn.execute(
+        "SELECT messages.id, messages.content, a.content, messages.created_at, unixepoch(messages.created_at) "
+        "FROM messages JOIN messages a ON a.id = messages.id + 1 WHERE messages.role = 'user' ORDER BY messages.id"
+    ).fetchall()
+    found, before, last, last_time = [], "", "", None
+    for exchange, question, answer, day, seconds in rows:
+        used = conn.execute("SELECT tool FROM actions WHERE created_at > ? AND created_at <= ?", (last, day))
+        if last_time is None or seconds - last_time > pause * 60:
+            before = ""
+        found.append((exchange, question, answer, before, {tool for tool, in used}))
+        before, last, last_time = answer, day, seconds
+    return found
+
+
 def exchanges_without_vector(conn, model, limit):
     """Return the (id, question, answer) not yet prepared for the search by meaning, newest first."""
     return conn.execute(
@@ -219,22 +298,23 @@ def save_vectors(conn, model, vectors):
         )
 
 
-def vectors(conn, model, skip):
+def vectors(conn, model, skip, lasting=False):
     """Return the (exchange id, vector) of the visible exchanges, without the `skip` newest messages."""
+    wanted = f"{VISIBLE} AND {LASTING}" if lasting else VISIBLE
     return conn.execute(
         "SELECT messages.id, vector FROM vectors JOIN messages ON messages.id = message_id "
-        f"WHERE model = ? AND {VISIBLE} "
+        f"WHERE model = ? AND {wanted} "
         f"AND messages.id NOT IN (SELECT id FROM messages WHERE {VISIBLE} ORDER BY id DESC LIMIT ?)",
         (model, skip),
     )
 
 
 def recent_exchanges(conn, limit):
-    """Return the (id, day, question, answer, visible) of the last exchanges, oldest first."""
+    """Return the (id, day, question, answer, visible) of the last exchanges worth keeping, oldest first."""
     rows = conn.execute(
         "SELECT messages.id, date(messages.created_at, 'localtime'), messages.content, a.content, "
         f"{VISIBLE} FROM messages JOIN messages a ON a.id = messages.id + 1 "
-        "WHERE messages.role = 'user' ORDER BY messages.id DESC LIMIT ?",
+        f"WHERE messages.role = 'user' AND {LASTING} ORDER BY messages.id DESC LIMIT ?",
         (limit,),
     ).fetchall()
     return rows[::-1]

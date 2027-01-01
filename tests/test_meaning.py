@@ -75,3 +75,10 @@ def test_conversations_about_a_memory_are_found_by_meaning_or_by_words(conn, req
     assert context.exchanges_about(conn, "Gosta do mecânico Zé") == {1}
     assert context.exchanges_about(conn, "O amigo chama-se Zé Tó") == set()
     assert context.exchanges_about(conn, "Não gosta da conta") == {3}
+
+
+def test_of_a_repeated_question_only_the_newest_is_found(conn, requests):
+    for question in ("Quando abre a oficina?", "Tenho um gato", "A que horas abre a oficina?", "Fui à oficina", "A oficina é boa"):
+        db.save_exchange(conn, question, "Certo.")
+    assert set(context.search(conn, "mecânico", skip=0)) == {5, 7, 9}
+    assert [row[0] for row in db.recent_exchanges(conn, 9)] == [3, 5, 7, 9]

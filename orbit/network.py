@@ -15,7 +15,8 @@ def build(conn, day):
     """Return the points, and the links between those that have something in common.
 
     `day` is the day of the news to include. Two points are linked when they share an uncommon
-    word, or when they are conversations that followed each other on the same day.
+    word, or when they are conversations that followed each other on the same day. Conversations of no
+    use later, such as "olá", have no point.
     """
     points = [_point("memories", m["id"], m["content"]) for m in db.list_memories(conn)]
     points += [_point("news", n["id"], n["title"], n["summary"]) for n in db.news_of(conn, day)]
