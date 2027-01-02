@@ -16,7 +16,7 @@ Run these from the main folder:
 | Install the voice | `python infra/voice.py` |
 | See the services | `docker compose --env-file .env -f infra/compose.yml ps` |
 | See their messages | `docker compose --env-file .env -f infra/compose.yml logs` |
-| Update them | `docker compose --env-file .env -f infra/compose.yml pull`, then start again |
+| Update SearXNG | `docker pull searxng/searxng:latest`, put its digest (`docker image inspect searxng/searxng:latest`) in `compose.yml`, then start again |
 | Stop them | `docker compose --env-file .env -f infra/compose.yml down` |
 
 Ctrl+C stops the web page only. The services keep running, and come back when Docker starts.

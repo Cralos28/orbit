@@ -3,7 +3,8 @@ name: orbit
 
 services:
   searxng:
-    image: docker.io/searxng/searxng:latest
+    # Version 2026.12.29-66aa12c6f. Pinned, so that new code only arrives when this line is changed.
+    image: docker.io/searxng/searxng@sha256:98cd9865379b7e9140baffe5f2f6682a707ace5360c1f8dc4b47ae94f3790fa8
     container_name: orbit-searxng
     restart: unless-stopped
     ports:
@@ -13,5 +14,7 @@ services:
     volumes:
       - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
     mem_limit: 512m
+    cap_drop:
+      - ALL  # Searching needs none of the powers that Docker gives by default.
     security_opt:
       - no-new-privileges:true

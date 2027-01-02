@@ -1,3 +1,4 @@
+import hashlib
 import io
 import subprocess
 import tarfile
@@ -41,14 +42,20 @@ def models(monkeypatch, tmp_path):
     """A site with the models, already packed. Return the addresses that were asked for."""
     asked = []
 
+    def packed(name):
+        content = io.BytesIO()
+        with tarfile.open(fileobj=content, mode="w:bz2") as archive:
+            archive.addfile(tarfile.TarInfo(f"{name}/tokens.txt"), io.BytesIO())
+        return content.getvalue()
+
+    files = {f"{name}.tar.bz2": packed(name) for name in (voice.LISTENER, "vits-piper-x")} | {voice.DETECTOR: b"model"}
+
     def download(address, file):
         asked.append(address.rsplit("/", 1)[1])
-        if not address.endswith(".tar.bz2"):
-            return file.write(b"model")
-        name = asked[-1].removesuffix(".tar.bz2")
-        with tarfile.open(fileobj=file, mode="w:bz2") as archive:
-            info = tarfile.TarInfo(f"{name}/tokens.txt")
-            archive.addfile(info, io.BytesIO())
+        file.write(files[asked[-1]])
+
+    checksums = {name: hashlib.sha256(content).hexdigest() for name, content in files.items()}
+    monkeypatch.setattr(infra_voice, "CHECKSUMS", checksums)
 
     monkeypatch.setattr(infra_voice, "download", download)
     monkeypatch.setattr(config, "VOICE", "x")
@@ -73,3 +80,17 @@ def test_an_interrupted_download_leaves_nothing_behind(models, monkeypatch):
     with pytest.raises(SystemExit, match="descarregar"):
         infra_voice.main()
     assert list(config.VOICE_DIR.iterdir()) == []
+
+
+def test_a_changed_file_is_not_installed(models, monkeypatch):
+    monkeypatch.setattr(infra_voice, "download", lambda address, file: file.write(b"another model"))
+    with pytest.raises(SystemExit, match="não é o esperado"):
+        infra_voice.main()
+    assert list(config.VOICE_DIR.iterdir()) == []
+
+
+def test_a_voice_without_a_checksum_is_not_downloaded(models, monkeypatch):
+    monkeypatch.setattr(config, "VOICE", "unknown")
+    with pytest.raises(SystemExit, match="soma de verificação"):
+        infra_voice.main()
+    assert "vits-piper-unknown.tar.bz2" not in models
