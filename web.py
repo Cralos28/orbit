@@ -29,8 +29,10 @@ MAX_SAID = 1_000
 MAX_NAME = 100  # Of a conversation of Home Assistant.
 MAX_ID = 255  # Of a device of Home Assistant.
 MAX_DAYS = 45  # Of the calendar, in one request. A month takes up to six weeks.
+KEY_BYTES = 32
 HEALTH_SECONDS = 3
 OLD_AT_ONCE = 10  # Old conversations read after each answer, until all were read once.
+NO_KEY = "Falta a chave de acesso. Abre o Orbit pelo link que aparece no terminal quando ele arranca."
 BUSY = "Ainda estou a tratar do pedido anterior. Tenta daqui a pouco."
 TOO_LATE = "Esperei demasiado por essa resposta. Não apaguei nada."
 NO_HOUSE_TOKEN = "Falta o token do Home Assistant. Cola-o em HOME_ASSISTANT_TOKEN, no ficheiro .env, e reinicia o Orbit."
@@ -45,6 +47,24 @@ FILES = {
     "/doto.woff2": ("doto.woff2", "font/woff2"),
     "/share-tech-mono.woff2": ("share-tech-mono.woff2", "font/woff2"),
 }
+
+
+def read_key(path):
+    """Return the secret that the page must send, made the first time.
+
+    Listening only on this computer is not enough: Docker containers and other programs reach it too,
+    and they can write any `Host` and `Origin`.
+    """
+    try:
+        key = path.read_text(encoding="ascii").strip()
+    except FileNotFoundError:
+        key = ""
+    if len(key) < KEY_BYTES:
+        key = secrets.token_urlsafe(KEY_BYTES)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="ascii") as file:
+            file.write(key)
+    return key
 
 
 class Busy(Exception):
@@ -478,6 +498,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(200, self.server.session.health()) if self._may_assist() else None
         if not self._is_own_host():
             return self._send_json(403, {"error": "Pedido recusado."})
+        if self.path.startswith("/api/") and not self._has_key():
+            return self._send_json(401, {"error": NO_KEY})
         if self.path == "/api/state":
             return self._send_json(200, self.server.session.state())
         if self.path == "/api/brief":
@@ -507,7 +529,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._assist() if self._may_assist() else None
         if not self._is_own_host() or not self._is_own_page():
             return self._send_json(403, {"error": "Pedido recusado."})
-        body = self._read_json()
+        body = self._read_json()  # Read even without the key, or Windows may drop the answer.
+        if not self._has_key():
+            return self._send_json(401, {"error": NO_KEY})
         if body is None:
             return self._send_json(400, {"error": "Pedido inválido."})
         session = self.server.session
@@ -610,8 +634,7 @@ class Handler(BaseHTTPRequestHandler):
         if not config.ASSIST_TOKEN:
             self._send_json(404, {"error": "Não encontrado."})
             return False
-        sent = self.headers.get("Authorization", "")
-        if hmac.compare_digest(sent.encode(), f"Bearer {config.ASSIST_TOKEN}".encode()):
+        if self._sent(config.ASSIST_TOKEN):
             return True
         self._send_json(401, {"error": "Pedido recusado."})
         return False
@@ -648,6 +671,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json(400, {"error": "Pedido inválido."})
             return self._send(200, voice.say(text), "audio/wav")
         self._send_json(404, {"error": "Não encontrado."})
+
+    def _sent(self, secret):
+        sent = self.headers.get("Authorization", "")
+        return hmac.compare_digest(sent.encode(), f"Bearer {secret}".encode())
+
+    def _has_key(self):
+        return self._sent(self.server.key)
 
     def _own_hosts(self):
         port = self.server.server_port
@@ -722,9 +752,10 @@ class Server(ThreadingHTTPServer):
     # On Windows, reusing the address would let two servers share the port.
     allow_reuse_address = os.name != "nt"
 
-    def __init__(self, port, session):
+    def __init__(self, port, session, key):
         super().__init__((HOST, port), Handler)
         self.session = session
+        self.key = key
 
     def handle_error(self, request, client_address):
         # Closing the browser drops its connections. That is not an error.
@@ -738,12 +769,15 @@ def main():
         config.DB_PATH,
         health_client=Client(host=config.OLLAMA_HOST, timeout=HEALTH_SECONDS),
     )
+    key = read_key(config.DB_PATH.parent / "web.key")
     try:
-        server = Server(config.WEB_PORT, session)
+        server = Server(config.WEB_PORT, session, key)
     except OSError as error:
         print(f"Não consigo usar a porta {config.WEB_PORT}: {error}")
         return
-    print(f"Orbit pronto em http://localhost:{config.WEB_PORT} (Ctrl+C para terminar)")
+    # After "#", the browser does not send it to any server. The page keeps it.
+    print(f"Orbit pronto em http://localhost:{config.WEB_PORT}/#key={key}")
+    print("Abre este link uma vez em cada browser, e não o dês a ninguém. (Ctrl+C para terminar)")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

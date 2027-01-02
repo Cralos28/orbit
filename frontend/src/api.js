@@ -1,12 +1,35 @@
+import { recall, remember } from "./storage.js";
+
+const KEY = "orbit-key";
+let key = recall(KEY);
+
+// The link that web.py prints has the key after "#". It is kept for this address and port only, and
+// taken out of the address bar.
+function takeKey() {
+  const given = new URLSearchParams(location.hash.slice(1)).get("key");
+  if (!given) return false;
+  key = given;
+  remember(KEY, key);
+  history.replaceState(null, "", location.pathname);
+  return true;
+}
+
+takeKey();
+// Pasting the link in a tab that is already open does not load the page again.
+addEventListener("hashchange", () => takeKey() && location.reload());
+
+// A GET without a body, and a POST with one. Every request to the server goes through here.
+export function call(path, body) {
+  const headers = key ? { Authorization: `Bearer ${key}` } : {};
+  if (!body) return fetch(path, { headers });
+  headers["Content-Type"] = "application/json";
+  return fetch(path, { method: "POST", headers, body: JSON.stringify(body) });
+}
+
 // Call the Python server. Failures come back as { error }, never as exceptions.
 export async function request(path, body) {
-  const options = body && {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  };
   try {
-    return await (await fetch(path, options)).json();
+    return await (await call(path, body)).json();
   } catch {
     return { error: "Não consigo ligar ao Orbit. Confirma que o web.py está a correr." };
   }
@@ -16,11 +39,7 @@ export async function request(path, body) {
 export async function* stream(path, body) {
   let finished = false;
   try {
-    const response = await fetch(path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
+    const response = await call(path, body);
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     let buffer = "";
     while (true) {

@@ -15,6 +15,7 @@ from orbit import agenda, config, db, home, news, voice
 
 
 CARD = {"label": "Memória guardada", "text": "Gosta de chá"}
+KEY = "the-key-of-the-page"
 
 
 class Site:
@@ -25,7 +26,7 @@ class Site:
         self.seconds = 5
         self.monkeypatch = monkeypatch
         self.session = web.Session(None, path, self.seconds)
-        self.server = web.Server(0, self.session)
+        self.server = web.Server(0, self.session, KEY)
         self.port = self.server.server_port
         threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
 
@@ -34,7 +35,7 @@ class Site:
 
     def request(self, method, path, body=None, raw=None, **headers):
         origin = f"http://127.0.0.1:{self.port}"
-        sent = {"Origin": origin, "Content-Type": "application/json"}
+        sent = {"Origin": origin, "Content-Type": "application/json", "Authorization": f"Bearer {KEY}"}
         sent |= {name.replace("_", "-"): value for name, value in headers.items()}
         sent = {name: value for name, value in sent.items() if value is not None}
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
@@ -80,6 +81,33 @@ def test_serves_the_page_and_nothing_else(site):
         assert "default-src 'self'" in policy and "img-src 'self' data:" in policy
     for path in ("/.env", "/../.env", "/static/../.env", "/data/orbit.db"):
         assert site.request("GET", path)[0].status == 404
+
+
+@pytest.mark.parametrize("sent", [None, "Bearer wrong", KEY, "Bearer "])
+def test_without_the_key_nothing_of_the_user_is_given(site, sent):
+    """A Docker container reaches this server and can write the right Host and Origin."""
+    asked = []
+    site.script(lambda *arguments: asked.append(arguments))
+    for path in ("/api/state", "/api/health", "/api/reports", "/api/routines", "/api/house", "/api/status"):
+        response, content = site.request("GET", path, Authorization=sent)
+        assert (response.status, json.loads(content)) == (401, {"error": web.NO_KEY})
+    for path in ("/api/messages", "/api/confirm", "/api/house", "/api/routines"):
+        assert site.request("POST", path, {"text": "olá"}, Authorization=sent)[0].status == 401
+    assert not asked
+    assert site.request("GET", "/", Authorization=sent)[0].status == 200  # The page itself has nothing private.
+
+
+def test_the_token_of_home_assistant_does_not_open_the_page(site, monkeypatch):
+    monkeypatch.setattr(config, "ASSIST_TOKEN", "secret")
+    assert site.request("GET", "/api/state", Authorization="Bearer secret")[0].status == 401
+
+
+def test_the_key_is_made_once(tmp_path):
+    path = tmp_path / "data" / "web.key"
+    key = web.read_key(path)
+    assert len(key) >= web.KEY_BYTES and web.read_key(path) == key
+    path.write_text("short")  # A damaged file is not a key.
+    assert len(web.read_key(path)) >= web.KEY_BYTES
 
 
 def test_message_is_answered_and_saved(site):
@@ -253,6 +281,7 @@ def test_text_arrives_while_the_answer_is_being_written(site):
     site.script(answer)
     connection = http.client.HTTPConnection("127.0.0.1", site.port, timeout=5)
     headers = {"Origin": f"http://127.0.0.1:{site.port}", "Content-Type": "application/json"}
+    headers["Authorization"] = f"Bearer {KEY}"
     connection.request("POST", "/api/messages", '{"text": "conta"}', headers)
     response = connection.getresponse()
     assert json.loads(response.readline()) == {"text": "um"}

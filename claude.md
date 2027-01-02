@@ -181,7 +181,9 @@ by name, because it mixed up their numbers.
 
 ## Structure
 
-- `web.py`: local web server, using only the standard library. It answers only its own page
+- `web.py`: local web server, using only the standard library. It answers only its own page, which must send the key
+  in `data/web.key`: Docker containers reach the server too, and can fake `Host` and `Origin`. The page takes the key
+  from the link printed at start (`#key=`) and sends it in `call`, in `frontend/src/api.js`
 - `frontend/`: the web page, in React with Vite and plain JavaScript. Theme colours and letters are in
   `frontend/src/theme.css`, with the two fonts in `frontend/public` (Doto for big titles, Share Tech Mono for the rest), Orbit is drawn in
   `frontend/src/drawing.js`, the conversation is `frontend/src/Chat.jsx`, the calendar is `frontend/src/Agenda.jsx`, the settings are `frontend/src/Settings.jsx` and the summary of the day is `frontend/src/Summary.jsx`.

@@ -1,4 +1,4 @@
-import { request } from "./api.js";
+import { call, request } from "./api.js";
 
 const RATE = 16_000; // What the server expects.
 const REFUSED = "O browser não me deixa usar o microfone. Autoriza-o ao lado do endereço da página.";
@@ -91,11 +91,7 @@ export default class Voice {
 
   async prepare(text) {
     try {
-      const response = await fetch("/api/voice/say", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
-      });
+      const response = await call("/api/voice/say", { text });
       return response.ok ? await this.player.decodeAudioData(await response.arrayBuffer()) : null;
     } catch {
       return null; // The answer is also written on the page.

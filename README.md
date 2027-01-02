@@ -49,7 +49,9 @@ python web.py
 
 On Linux, activate with `source .venv/bin/activate`. Orbit has only been tested on Windows so far.
 
-Then open http://localhost:8000. For the terminal version, run `python main.py`.
+Then open the link that it prints, such as `http://localhost:8000/#key=...`. It is needed once in each browser: the page
+keeps the key, and without it the server gives nothing. The key is in `data/web.key`: delete that file and restart
+to change it. For the terminal version, run `python main.py`.
 
 To change the model or the port, copy `.env.example` to `.env` and edit it.
 
