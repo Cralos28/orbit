@@ -93,6 +93,15 @@ A plain question about the weather or the calendar, such as "vai chover amanhã 
 (`orbit/direct.py`), and the model only writes the answer. With one word that the code does not know, such as a second
 request, the model chooses the tool as before.
 
+The hour, today's date and an order to one device named exactly, such as "apaga a luz da sala", are also handled by the
+code, without the model, so they work when Ollama is off.
+
+A request to Ollama is dropped after 2 minutes without anything (`llm.SECONDS`). Passwords, codes, cards, IBANs and keys
+are replaced by "[oculto]" before anything is kept, and are never saved as a memory (`orbit/redact.py`). The model still
+reads them in the message where they are said.
+
+A spoken or Assist "sim" may repeat the words of the question: "sim, apaga a memória".
+
 Sums are worked out in code. The weather comes from Open-Meteo, only if `WEATHER_ENABLED=true` in `.env`.
 Both show a card written by the code, because the model may repeat the numbers wrongly.
 

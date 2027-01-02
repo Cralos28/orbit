@@ -46,6 +46,8 @@ GAVE_UP = (
 
 def explain_error(error):
     """Turn an Ollama failure into a message for the user."""
+    if isinstance(error, llm.NotAnswering):
+        return "O Ollama demorou demasiado a responder. Tenta outra vez."
     if isinstance(error, ConnectionError):
         return "Não consigo ligar ao Ollama. Confirma que está aberto."
     return f"Erro do Ollama: {error.error}"
@@ -149,6 +151,12 @@ class Turn:
         routine = routines.asked(self.conn, self.question)
         if routine:
             return self._run_routine(routine)
+        now = direct.clock(self.question, datetime.now())
+        if now:
+            return self.say(now)
+        order = direct.order(self.question)
+        if order and tools.CONTROL_HOME in tools.available():
+            return self._order(*order)
         if passing.asks_about_user(self.question):
             return self._tell_memories()
         plain = direct.lookup(self.question, [memory["content"] for memory in db.list_memories(self.conn)])
@@ -213,6 +221,13 @@ class Turn:
         self.ran.add(tools.CONTROL_HOME)
         self.calls.append({"tool": "run_routine", "arguments": arguments})
         db.log_action(self.conn, "run_routine", json.dumps(arguments, ensure_ascii=False), result)
+        self.say(result)
+
+    def _order(self, device, action):
+        """An order to a device named exactly needs no model. The code says what really happened."""
+        result = self._run_tool(tools.CONTROL_HOME, {"devices": [device], "action": action, "when": home.NOW})
+        if not tools.succeeded(result):
+            result = f"Não consegui {action}: {device}. O Home Assistant não responde."
         self.say(result)
 
     def _tell_memories(self):

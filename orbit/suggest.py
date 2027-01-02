@@ -8,6 +8,7 @@ import json
 import re
 from datetime import date
 
+from orbit import redact
 from orbit import llm, passing
 from orbit.context import stems
 from orbit.dates import settle_end
@@ -111,6 +112,8 @@ def find(client, text, known, interrupted, before=None):
     fact, end = settle_end(" ".join(found["fact"].split()), date.today())
     lasts = found["lasts"] == "years" or (end and not TO_DO.match(fact))
     wanted = fact and lasts and found["about"] in ("user", "family")
+    if wanted and redact.hide(fact) != fact:
+        return None  # Never offered as a memory.
     return fact if wanted and not _is_known(fact, known) else None
 
 

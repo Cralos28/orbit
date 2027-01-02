@@ -860,3 +860,12 @@ def test_routines_are_made_and_deleted_on_the_page(site, monkeypatch):
     assert saved["devices"] == [{"device": "light.sala", "name": "Luz da sala"}]
     left = json.loads(site.request("POST", "/api/routines/delete", {"id": routine["id"]})[1])
     assert left["routines"] == []
+
+
+def test_status_shows_the_graphics_card(site, monkeypatch):
+    monkeypatch.setattr(web.status, "_nvidia", lambda: "NVIDIA GeForce RTX 3050, 3993, 4096")
+    client = HealthClient(config.MODEL)
+    client.ps = lambda: SimpleNamespace(models=[SimpleNamespace(model=config.MODEL, size=100, size_vram=100)])
+    site.session.health_client = client
+    last = json.loads(site.request("GET", "/api/status")[1])["parts"][-1]
+    assert last["detail"] == "GeForce RTX 3050: 3,9 de 4,0 GB ocupados. Do modelo, 100% está na placa."

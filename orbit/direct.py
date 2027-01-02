@@ -1,13 +1,15 @@
-"""Plain questions about the weather or the calendar, which the code reads before asking the model.
+"""Plain messages that the code reads before asking the model.
 
-The model then only writes the answer, and does not spend a request to choose the tool. The whole
-message must be understood. With one word more, such as a second request, the model chooses as usual.
+The hour, the day and an order to one device need no model at all, so they work without Ollama. For a
+question about the weather or the calendar, the model only writes the answer. The whole message must be
+understood. With one word more, such as a second request, the model chooses as usual.
 """
 
 import re
 
-from orbit import config
-from orbit.dates import MONTHS
+from orbit import config, home
+from orbit.dates import MONTHS, describe_day
+from orbit.passing import plain
 
 _MONTH = "|".join(MONTHS)
 _WHEN = (
@@ -90,3 +92,29 @@ def lookup(text, memories):
         return "see_calendar", {"when": "próxima semana" if span == "semana que vem" else span}
     when = _day(found.get("when"))
     return "see_calendar", {"when": when} if when else {}
+
+
+_CALLED = r"(?:(?:hey )?orbit[, ]+)?"
+_CLOCK = re.compile(rf"{_CALLED}(?:(?P<hour>que horas sao)(?: agora)?|que dia e hoje|qual e a data de hoje)\s*[?.!]*")
+_ORDER = re.compile(
+    rf"{_CALLED}(?P<verb>liga|ligar|desliga|desligar|apaga|apagar|acende|acender) (?:(?:o|a|os|as) )?"
+    rf"(?P<name>.+?)(?: por favor)?[.!]*"
+)
+_OFF = ("desliga", "apaga")
+
+
+def clock(text, now):
+    """Return the answer to a question about the hour or the day of today, or None."""
+    found = _CLOCK.fullmatch(plain(text))
+    if not found:
+        return None
+    return f"São {now:%H:%M}." if found["hour"] else f"Hoje é {describe_day(now.date())}."
+
+
+def order(text):
+    """Return the (device, action) of an order that names one device exactly, or None."""
+    found = _ORDER.fullmatch(plain(text))
+    if not found:
+        return None
+    action = "desligar" if found["verb"].startswith(_OFF) else "ligar"
+    return next(((name, action) for name in home.controlled() if plain(name) == found["name"]), None)

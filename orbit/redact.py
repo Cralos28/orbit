@@ -1,0 +1,48 @@
+"""Hide passwords, codes, cards and keys before anything is kept.
+
+The model still reads them in the message where they are said. The history, the log of actions and the
+wrong answers keep HIDDEN in their place, and they are never saved as a memory.
+"""
+
+import re
+
+HIDDEN = "[oculto]"
+
+# "a palavra-passe do wifi é X": the name, what it belongs to, a word or sign that gives it, and the value.
+_OF = r"(?:\s+(?:do|da|de|dos|das|no|na|para|o|a|meu|minha)\s+[\w-]+){0,3}"
+_IS = r"\s*(?:é|são|:|=|passou a ser|agora é|fica)\s*"
+_VALUE = r"[^\s,;]*[^\s.,;!?]"
+# Words that describe a password instead of being it.
+_ABOUT = r"(?!(?:muito|pouco|a|o|um|uma|mesma|diferente|fácil|difícil|segura|fraca|forte|qual)\b)"
+_PASSWORD = re.compile(
+    rf"(\b(?:palavra[- ]?passe|password|senha|chave (?:de acesso|secreta)|token|api[ _-]?key){_OF}{_IS})"
+    rf"{_ABOUT}({_VALUE})",
+    re.IGNORECASE,
+)
+# A PIN or a code is only hidden when it has a number: "o código da estrada é importante".
+_CODE = re.compile(
+    rf"(\b(?:pin|puk|código){_OF}(?:{_IS}|\s+))((?=[\w-]*\d)[\w-]{{3,}}\#?)", re.IGNORECASE
+)
+_CARD = re.compile(r"\b(?:\d[ -]?){12,18}\d\b")
+_IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?\d){11,27}\b")
+_KEY = re.compile(
+    r"\b(?:(?:sk|pk|ghp|gho|github_pat|xox[abp])[-_][\w-]{12,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,}|eyJ[\w-]+\.[\w-]+\.[\w-]+)"
+)
+
+
+def _is_card(digits):
+    """The check that card numbers pass (Luhn), so that other long numbers stay."""
+    total = 0
+    for place, digit in enumerate(map(int, reversed(digits))):
+        total += digit if place % 2 == 0 else sum(divmod(digit * 2, 10))
+    return total % 10 == 0
+
+
+def hide(text):
+    if not isinstance(text, str):
+        return text  # The database refuses it.
+    text = _PASSWORD.sub(rf"\1{HIDDEN}", text)
+    text = _CODE.sub(rf"\1{HIDDEN}", text)
+    text = _IBAN.sub(HIDDEN, text)
+    text = _CARD.sub(lambda m: HIDDEN if _is_card(re.sub(r"\D", "", m[0])) else m[0], text)
+    return _KEY.sub(HIDDEN, text)

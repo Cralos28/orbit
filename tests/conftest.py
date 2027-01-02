@@ -1,6 +1,6 @@
 import pytest
 
-from orbit import agenda, config, db, home, humour, meaning, news, search, voice, weather
+from orbit import agenda, config, db, home, humour, meaning, news, search, status, voice, weather
 
 
 @pytest.fixture
@@ -24,6 +24,7 @@ def no_network_or_personal_settings(monkeypatch, tmp_path):
     monkeypatch.setattr(meaning, "_request", refuse)
     monkeypatch.setattr(voice, "_listener", refuse)
     monkeypatch.setattr(voice, "_speaker", refuse)
+    monkeypatch.setattr(status, "_nvidia", lambda: None)
     monkeypatch.setattr(config, "VOICE_DIR", tmp_path / "voice")
     monkeypatch.setattr(config, "VOICE", "x")
     monkeypatch.setattr(humour, "_sometimes", lambda options: ())

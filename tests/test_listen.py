@@ -1,6 +1,6 @@
 import pytest
 
-from orbit.listen import CONVERSATION, Listener, after_name, is_goodbye, yes_or_no
+from orbit.listen import CONVERSATION, Listener, after_name, is_goodbye, restates, yes_or_no
 
 QUIET = {"text": None, "called": False, "stop": False, "answer": None}
 
@@ -156,3 +156,19 @@ def test_a_goodbye_over_orbit_also_ends_the_conversation(room):
 
 def test_an_answer_is_told_apart(room):
     assert room.say("Sim.")[0] == {**QUIET, "text": "Sim.", "answer": True}
+
+
+@pytest.mark.parametrize(
+    "said, expected",
+    [
+        ("Sim, apaga a memória.", True),
+        ("sim, podes apagar essas memórias", True),
+        ("sim, mas não apagues", False),
+        ("não, apaga a memória", False),
+        ("sim, apaga o café", False),
+        ("apaga a memória", False),
+        ("sim, espera", False),
+    ],
+)
+def test_a_yes_may_repeat_the_question(said, expected):
+    assert restates(said, "Apagar estas memórias?\n  - Gosta de café") is expected

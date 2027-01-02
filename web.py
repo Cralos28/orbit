@@ -83,6 +83,7 @@ class Session:
         self._stop = threading.Event()
         self._pending_lock = threading.Lock()
         self._pending = None  # (id, queue for the user's yes/no, queue for the next event)
+        self._question = ""  # What the last confirmation asked.
 
     def send(self, text, aloud=False):
         if not self._busy.acquire(blocking=False):
@@ -121,7 +122,10 @@ class Session:
         current, listener = self._listening
         if listener is None or current != listening_id:
             raise NotListening
-        return listener.add(voice.from_bytes(sound), busy)
+        heard = listener.add(voice.from_bytes(sound), busy)
+        if self._pending and heard["answer"] is None and listen.restates(heard["text"] or "", self._question):
+            heard["answer"] = True
+        return heard
 
     def stop(self):
         """Ask the current message to stop. Actions already done are kept."""
@@ -146,6 +150,8 @@ class Session:
         confirmation_id = self._asked.pop(conversation, None)
         if confirmation_id:
             answer = listen.yes_or_no(text)
+            if answer is None and listen.restates(text, self._question):
+                answer = True
             try:
                 events = self.confirm(confirmation_id, answer is True)
             except Expired:
@@ -390,6 +396,7 @@ class Session:
         confirmation_id = secrets.token_hex(16)
         with self._pending_lock:
             self._pending = (confirmation_id, answers, events)
+            self._question = question
         events.put(
             {
                 "confirm": {
@@ -726,7 +733,7 @@ class Server(ThreadingHTTPServer):
 
 def main():
     session = Session(
-        Client(host=config.OLLAMA_HOST),
+        Client(host=config.OLLAMA_HOST, timeout=llm.SECONDS),
         config.DB_PATH,
         health_client=Client(host=config.OLLAMA_HOST, timeout=HEALTH_SECONDS),
     )

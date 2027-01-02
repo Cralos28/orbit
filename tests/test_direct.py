@@ -1,3 +1,5 @@
+from datetime import datetime
+
 import pytest
 
 from orbit import config, direct
@@ -47,3 +49,30 @@ def test_the_home_place_is_used_only_if_no_memory_may_say_otherwise(monkeypatch)
     monkeypatch.setattr(config, "HOME_PLACE", "Leiria")
     assert direct.lookup("Vai chover amanhã?", []) == ("get_weather", {"day": "amanhã"})
     assert direct.lookup("Vai chover amanhã?", ["Mora em Viseu"]) is None
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("Apaga a luz da sala.", ("Luz da sala", "desligar")),
+        ("Hey Orbit, liga o candeeiro por favor", ("Candeeiro", "ligar")),
+        ("Desliga a luz", None),
+        ("Já desligaste a luz da sala?", None),
+        ("Apaga a luz da sala e o candeeiro", None),
+        ("Não apagues a luz da sala", None),
+        ("Apaga a luz da sala às 10", None),
+        ("Liga a porta", None),
+    ],
+)
+def test_an_order_names_one_device_exactly(monkeypatch, text, expected):
+    monkeypatch.setattr(config, "HOME_ASSISTANT_TOKEN", "x")
+    devices = {"light.sala": "Luz da sala", "switch.c": "Candeeiro", "lock.porta": "Porta"}
+    monkeypatch.setattr(config, "HOME_DEVICES", devices)
+    assert direct.order(text) == expected
+
+
+def test_the_hour_and_the_day_are_told_by_the_code():
+    now = datetime(2027, 3, 10, 15, 4)
+    assert direct.clock("Que horas são?", now) == "São 15:04."
+    assert direct.clock("que dia é hoje", now) == "Hoje é quarta-feira, 10 de março de 2027."
+    assert direct.clock("que horas são em Tóquio?", now) is None

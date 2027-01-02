@@ -4,7 +4,7 @@ import json
 import re
 from datetime import date, datetime, timedelta
 
-from orbit import agenda, config, db, home, search, weather
+from orbit import agenda, config, db, home, redact, search, weather
 from orbit.calculator import calculate
 from orbit.context import exchanges_about
 from orbit.dates import DAY_PATTERN, NEAR_DAYS, SPANS, WEEKDAYS, describe_day, find_day, find_days, settle_end
@@ -71,6 +71,8 @@ def _now():
 
 
 def save_memory(conn, content):
+    if redact.hide(str(content)) != str(content):
+        raise ToolError("passwords, codes and card numbers are never saved. Choose reply and say so.")
     content, end = settle_end(_required_text(content, "content"), _now().date())
     db.save_memory(conn, content, end and end.isoformat())
     return f"{SAVED}{content}"

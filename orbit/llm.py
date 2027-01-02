@@ -8,6 +8,12 @@ from ollama import ResponseError
 from orbit import config
 
 ALL_LAYERS = 99  # More than any small model has, so all of it goes to the graphics card.
+# Without anything from Ollama for this long, the request is dropped. Loading the model takes about 10 s.
+SECONDS = 120
+
+
+class NotAnswering(ConnectionError):
+    """Ollama took too long."""
 
 
 def write(client, messages, options, schema=None):
@@ -33,6 +39,8 @@ def write(client, messages, options, schema=None):
             if started or not whole or error.status_code < 500:
                 raise
             config.FULL_GPU = False  # It does not fit. Ollama decides from now on, until Orbit restarts.
+        except httpx.TimeoutException as error:
+            raise NotAnswering(str(error)) from None
         except httpx.TransportError as error:
             # When streaming, the Ollama library does not turn this into a ConnectionError.
             raise ConnectionError(str(error)) from None

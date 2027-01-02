@@ -29,6 +29,8 @@ YES = re.compile(
     r"(sim )?(sim|claro|confirmo|quero|pode ser|podes|podes apagar|apaga|troca)( por favor| obrigad[oa])?"
 )
 NO = re.compile(r"no|nao( \w+){0,3}|cancela|deixa estar|esquece")
+# What may go with a yes that repeats the question, besides its words.
+YES_FILLER = set("o a os as isso isto essa esse essas esses esta este estas estes por favor orbit podes pode entao la".split())
 
 # "Ok, obrigado", "é tudo", "até logo": the conversation is over. The first words may be anything short, but
 # "como se diz obrigado" is a question.
@@ -62,6 +64,23 @@ def yes_or_no(text):
     if NO.fullmatch(said):
         return False
     return True if YES.fullmatch(said) else None
+
+
+def restates(text, question):
+    """Tell whether a yes only repeats what is asked: "sim, apaga a memória".
+
+    Only the words of the question itself count, not of what it lists: "sim, apaga o café" may mean that
+    the rest of the list stays.
+    """
+    words = _words(text).split()
+    if len(words) < 2 or words[0] not in ("sim", "claro", "confirmo"):
+        return False
+    asked = _words(question.split("\n")[0]).split()
+    # "Apaga" is in "Apagar", and "memória" in "memórias".
+    return all(
+        word in YES_FILLER or word in asked or (len(word) > 3 and any(other.startswith(word) for other in asked))
+        for word in words[1:]
+    )
 
 
 def _words(text):

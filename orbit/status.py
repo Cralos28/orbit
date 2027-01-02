@@ -3,6 +3,8 @@
 The detail never has a token, an address or the link of the calendar, which work as passwords.
 """
 
+import shutil
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
@@ -16,10 +18,12 @@ ON, OFF, DOWN = "on", "off", "down"  # Off was not set up. Down was, and does no
 def check(ollama):
     """Return each part as {name, state, detail}. They are asked at the same time, as some may be slow."""
     parts = (_search, _house, _calendar, _weather, _news, _voice, _assist)
-    with ThreadPoolExecutor(len(parts) + 1) as pool:
+    with ThreadPoolExecutor(len(parts) + 2) as pool:
         models = pool.submit(_models, ollama)
         found = [pool.submit(part) for part in parts]
-        return [*models.result(), *(part.result() for part in found)]
+        card = pool.submit(_card, ollama)
+        parts = [*models.result(), *(part.result() for part in found)]
+        return parts + [card.result()] if card.result() else parts
 
 
 def _part(name, state, detail=""):
@@ -44,6 +48,45 @@ def _model(name, model, installed):
     if installed & {model, f"{model}:latest"}:
         return _part(name, ON, model)
     return _part(name, DOWN, f"Corre: ollama pull {model}")
+
+
+def _nvidia():
+    """Return "name, used MiB, total MiB" of an NVIDIA card, or None without one."""
+    program = shutil.which("nvidia-smi")
+    if not program:
+        return None
+    query = "--query-gpu=name,memory.used,memory.total"
+    try:
+        done = subprocess.run(
+            [program, query, "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.splitlines()[0] if done.stdout else None
+
+
+def _card(ollama):
+    line = _nvidia()
+    if not line:
+        return None
+    try:
+        name, used, total = (field.strip() for field in line.split(","))
+        used, total = (f"{int(size) / 1024:.1f}".replace(".", ",") for size in (used, total))
+    except ValueError:
+        return None
+    detail = f"{name.removeprefix('NVIDIA ')}: {used} de {total} GB ocupados."
+    try:
+        for model in ollama.ps().models:
+            if model.model in (config.MODEL, f"{config.MODEL}:latest") and model.size:
+                detail += f" Do modelo, {round(100 * (model.size_vram or 0) / model.size)}% está na placa."
+    except (ConnectionError, ResponseError, httpx.HTTPError, AttributeError):
+        pass  # The state of Ollama has its own line.
+    return _part("Placa gráfica", ON, detail)
 
 
 def _search():

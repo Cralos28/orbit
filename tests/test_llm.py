@@ -4,7 +4,7 @@ import httpx
 import pytest
 from ollama import ResponseError
 
-from orbit import config, llm
+from orbit import agent, config, llm
 
 
 class Model:
@@ -67,3 +67,17 @@ def test_other_problems_are_not_hidden(error, after, raised):
         write(model)
     assert len(model.requests) == 1
     assert config.FULL_GPU
+
+
+def test_a_model_that_does_not_answer_is_given_up(monkeypatch):
+    class Slow:
+        def chat(self, **request):
+            def parts():
+                raise httpx.ReadTimeout("slow")
+                yield
+
+            return parts()
+
+    with pytest.raises(llm.NotAnswering):
+        list(llm.write(Slow(), [], {}))
+    assert "demorou" in agent.explain_error(llm.NotAnswering())

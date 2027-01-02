@@ -2,7 +2,7 @@
 
 from ollama import Client, ResponseError
 
-from orbit import config, db, passing, suggest, tools
+from orbit import config, db, llm, passing, suggest, tools
 from orbit.agent import Interface, ask, explain_error
 
 
@@ -38,7 +38,7 @@ def offer_to_replace(client, conn, before, interface):
 
 
 def main():
-    client = Client(host=config.OLLAMA_HOST)
+    client = Client(host=config.OLLAMA_HOST, timeout=llm.SECONDS)
     conn = db.connect(config.DB_PATH)
     passing.sort_old(conn)
     print("Orbit pronto. Escreve 'sair' para terminar.\n")

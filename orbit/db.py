@@ -5,6 +5,8 @@ import sqlite3
 from math import ceil
 from pathlib import Path
 
+from orbit import redact
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY,
@@ -138,8 +140,8 @@ def save_exchange(conn, question, answer):
     """Save a question and its answer together, or neither if something fails. Return its id."""
     insert = "INSERT INTO messages (role, content) VALUES (?, ?)"
     with conn:
-        exchange = conn.execute(insert, ("user", question)).lastrowid
-        conn.execute(insert, ("assistant", answer))
+        exchange = conn.execute(insert, ("user", redact.hide(question))).lastrowid
+        conn.execute(insert, ("assistant", redact.hide(answer)))
     return exchange
 
 
@@ -455,7 +457,7 @@ def log_action(conn, tool, arguments, result):
     with conn:
         conn.execute(
             "INSERT INTO actions (tool, arguments, result) VALUES (?, ?, ?)",
-            (tool, arguments, result),
+            (tool, redact.hide(arguments), redact.hide(result)),
         )
 
 
@@ -467,7 +469,7 @@ def report_exchange(conn, exchange, calls):
             "SELECT messages.id, ?, messages.content, a.content "
             "FROM messages JOIN messages a ON a.id = messages.id + 1 "
             f"WHERE messages.id = ? AND messages.role = 'user' AND {VISIBLE}",
-            (json.dumps(calls, ensure_ascii=False), exchange),
+            (redact.hide(json.dumps(calls, ensure_ascii=False)), exchange),
         )
 
 
