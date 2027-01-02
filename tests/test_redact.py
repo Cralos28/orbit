@@ -13,6 +13,16 @@ from orbit import db, redact, tools
         ("o cartão é 4111 1111 1111 1111", "o cartão é [oculto]"),
         ("IBAN PT50 0002 0123 1234 5678 9015 4", "IBAN [oculto]"),
         ("usa ghp_abcdefghijklmnop1234", "usa [oculto]"),
+        ("o wifi tem a password Sol2024", "o wifi tem a password [oculto]"),
+        ("my password is Sol2024", "my password is [oculto]"),
+        ("o pin do cartão é o 4821", "o pin do cartão é o [oculto]"),
+        ("o pin é 4 8 2 1", "o pin é [oculto]"),
+        ("o meu iban é pt50000201231234567890154", "o meu iban é [oculto]"),
+        ("a senha é Sol 2024.", "a senha é [oculto]."),
+        ('a senha é "o meu gato Tareco"', "a senha é [oculto]"),
+        ("a palavra passe do portal: é Sol2024", "a palavra passe do portal: é [oculto]"),
+        ("guarda https://calendar.google.com/calendar/ical/x/private-abc123def/basic.ics", "guarda [oculto]"),
+        ("abre http://localhost:8000/#key=abcdef", "abre [oculto]"),
     ],
 )
 def test_secrets_are_hidden(text, expected):
@@ -28,6 +38,10 @@ def test_secrets_are_hidden(text, expected):
         "o meu número é 912 345 678",
         "a encomenda 1234567890123 chegou",
         "nasci em 1985",
+        "a password: é muito fácil",
+        "o token expira em 30 dias",
+        "o código postal é em Braga",
+        "vê https://example.com/artigo?id=12",
     ],
 )
 def test_other_text_stays(text):

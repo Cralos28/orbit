@@ -141,3 +141,13 @@ def test_the_model_sees_only_the_article():
 
 def test_stops_when_the_user_needs_the_model():
     assert news.summarise(FakeClient("Uma ", "frase."), ARTICLE, lambda: True) is None
+
+
+def test_a_hostile_text_does_not_stop_orbit():
+    assert news._clean("<" * 500_000, 10) == "<" * 9 + "…"
+
+
+def test_entities_are_refused_in_utf_16():
+    feed = '<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE r [<!ENTITY a "x">]><rss/>'
+    with pytest.raises(news.FeedError):
+        news._read(feed.encode("utf-16"), "x")

@@ -15,6 +15,8 @@ MAX_EXCERPTS = 3
 CLOSE = 0.35  # An old conversation that may help to answer.
 SAME_SUBJECT = 0.45  # A conversation about a memory.
 MAX_EXCERPT_CHARS = 250  # For each side of the exchange.
+# The excerpts go to the model as instructions, so what came from strangers is left out of them.
+FROM_OUTSIDE = "(answered with what was read on the web or in the calendar, which is not repeated here)"
 # Words that say nothing about the subject.
 COMMON_WORDS = set(
     """
@@ -61,7 +63,7 @@ def build_history(conn, text, system_prompt):
     found = search(conn, text, skip=len(recent))
     if not found:
         return recent, []
-    excerpts = {"role": "system", "content": _describe(db.exchanges(conn, found))}
+    excerpts = {"role": "system", "content": _describe(db.exchanges(conn, found), db.outside(conn))}
     return [*recent, excerpts], sorted(found)
 
 
@@ -90,10 +92,10 @@ def exchanges_about(conn, fact):
     return found
 
 
-def _describe(exchanges):
+def _describe(exchanges, outside):
     excerpts = "\n".join(
-        f"[{day}] User: {_shorten(question)}\n[{day}] Orbit: {_shorten(answer)}"
-        for _, day, question, answer in exchanges
+        f"[{day}] User: {_shorten(question)}\n[{day}] Orbit: {FROM_OUTSIDE if i in outside else _shorten(answer)}"
+        for i, day, question, answer in exchanges
     )
     return f"""Excerpts from old conversations that may be about the next message, even if they use other words:
 {excerpts}

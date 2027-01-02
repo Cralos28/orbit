@@ -97,7 +97,9 @@ The hour, today's date and an order to one device named exactly, such as "apaga 
 code, without the model, so they work when Ollama is off.
 
 A request to Ollama is dropped after 2 minutes without anything (`llm.SECONDS`). Passwords, codes, cards, IBANs and keys
-are replaced by "[oculto]" before anything is kept, and are never saved as a memory (`orbit/redact.py`). The model still
+are replaced by "[oculto]" before anything is kept, and are never saved as a memory (`orbit/redact.py`). With one in the
+message, there is no web search or weather, which would send words outside. Answers written after a search or the calendar
+are left out of the excerpts of old conversations, because those are instructions to the model. The model still
 reads them in the message where they are said.
 
 A spoken or Assist "sim" may repeat the words of the question: "sim, apaga a memória".
@@ -107,7 +109,8 @@ Both show a card written by the code, because the model may repeat the numbers w
 
 The calendar is read only, through the private iCal link of Google Calendar, only if `CALENDAR_URL` is in `.env`. That link
 works as a password: it never goes to the model, the log or an error. It is read again after 5 minutes, and is never saved.
-Only the title, place and hours of each event are used. The code finds the days and writes the card. Invitations are written
+Only the title, place and hours of each event are used. The log
+of actions keeps neither the events, nor who is home, nor web pages, but the answers stay in the conversation. The code finds the days and writes the card. Invitations are written
 by other people, so after reading the calendar the model can only reply, as after a search. Asked to create or change an
 event, Orbit says that it cannot.
 

@@ -109,7 +109,7 @@ def _get(address):
 
 def _read(content, site):
     """Return the articles of an RSS or Atom feed that have a title, an address and a date."""
-    if b"<!ENTITY" in content:
+    if b"<!ENTITY" in content.replace(b"\0", b""):  # Also in UTF-16.
         raise FeedError  # Never needed, and it can be used to fill the memory.
     try:
         root = ET.fromstring(content)
@@ -153,7 +153,8 @@ def _tag(element):
 
 def _clean(text, limit):
     """Leave only the words: feeds have HTML inside the text."""
-    text = " ".join(html.unescape(re.sub(r"<[^>]*>", " ", html.unescape(text))).split())
+    # Without "<" inside a tag, or a text full of them would take hours.
+    text = " ".join(html.unescape(re.sub(r"<[^<>]*>", " ", html.unescape(text))).split())
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 

@@ -17,6 +17,9 @@ SEE_HOME = "see_home"
 CONTROL_HOME = "control_home"
 # After these, the model can only reply: a web page or an invitation must not be able to cause actions.
 WRITTEN_BY_OTHERS = (WEB_SEARCH, SEE_CALENDAR)
+GET_WEATHER = "get_weather"
+# What the model writes for these leaves the house.
+SENT_OUTSIDE = (WEB_SEARCH, GET_WEATHER)
 MAX_EVENTS = 12
 MAX_MATCHES = 4  # When looking for one thing, such as the next training.
 MAX_SHOWN = 6  # Conversations listed when asking to delete a memory.
@@ -30,6 +33,9 @@ CALENDAR = (
     "Copy the days and hours exactly.\n"
 )
 NOTHING_THERE = "Nada na agenda"
+# In the log, instead of what these read: the events of the calendar, who is home and whole web pages.
+NOT_KEPT = "[não guardado]"
+NOT_LOGGED = (SEE_CALENDAR, SEE_HOME, WEB_SEARCH)
 DECLINED = "The user answered no to the confirmation. Nothing was deleted."
 
 
@@ -95,10 +101,16 @@ def run_calculation(conn, expression):
         raise ToolError(f"{error}.") from None
 
 
+def _nothing_secret(text):
+    if redact.hide(str(text)) != str(text):
+        raise ToolError("passwords, codes and card numbers are never sent outside. Choose reply and say so.")
+
+
 def get_weather(conn, place=None, day=None):
     place = place or config.HOME_PLACE
     if not place:
         raise ToolError("no place is known. Choose reply and ask the user which town.")
+    _nothing_secret(place)
     today = _now().date()
     try:
         return weather.get_forecast(
@@ -112,6 +124,7 @@ def get_weather(conn, place=None, day=None):
 
 def web_search(conn, query):
     query = _required_text(query, "query")
+    _nothing_secret(query)
     try:
         sources = search.search_web(query)
     except search.SearchError as error:
@@ -457,6 +470,8 @@ def run(conn, name, arguments, confirm):
     logged = result
     if name == "delete_memories" and result.startswith(DELETED):
         logged = f"{DELETED}[apagado]"  # Do not keep what the user asked to forget.
+    if name in NOT_LOGGED and succeeded(result):
+        logged = NOT_KEPT
     if result.startswith(SAVED):
         # The same text as the memory, or deleting the memory would not find it in the log.
         arguments = {"content": result.removeprefix(SAVED)}

@@ -196,3 +196,15 @@ def test_the_page_knows_which_events_were_used(read, conn):
     assert used(when="hoje")[0]["day"] == "2027-03-10"
     assert used(when="hoje")[0]["start"] == agenda.days(TODAY, TODAY, datetime(2027, 3, 10))[0]["events"][0]["start"]
     assert used(about="barbeiro") == []
+
+
+@pytest.mark.parametrize("rule", ["FREQ=SECONDLY", "FREQ=MINUTELY", "FREQ=DAILY;BYMINUTE=1,2,3,4,5;BYSECOND=1,2,3,4,5"])
+def test_an_event_that_repeats_too_much_is_left_out(monkeypatch, rule):
+    text = (
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:x\r\n"
+        "BEGIN:VEVENT\r\nUID:1\r\nDTSTART:20270101T000000\r\nRRULE:" + rule + "\r\nSUMMARY:x\r\nEND:VEVENT\r\n"
+        "BEGIN:VEVENT\r\nUID:2\r\nDTSTART:20270102T100000\r\nSUMMARY:Dentista\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    )
+    monkeypatch.setattr(config, "CALENDAR_URL", f"https://test.invalid/{rule}")
+    monkeypatch.setattr(agenda, "_get", lambda link: text.encode())
+    assert [event["title"] for event in agenda.find(date(2027, 1, 2), date(2027, 1, 2))] == ["Dentista"]

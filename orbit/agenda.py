@@ -19,6 +19,7 @@ MAX_BYTES = 20_000_000
 KEEP = 300  # Seconds that the calendar is kept in memory, to answer the next question at once.
 MAX_TITLE = 100
 MAX_PLACE = 80
+MAX_A_DAY = 24  # Repetitions. An invitation that repeats every second would stop Orbit.
 DAY = timedelta(days=1)
 
 _kept = None  # The link, when it was read, and the events.
@@ -143,11 +144,27 @@ def _read():
         return _kept[2]
     try:
         # One broken event must not hide the others.
-        events = recurring_ical_events.of(Calendar.from_ical(_get(link)), skip_bad_series=True)
+        calendar = Calendar.from_ical(_get(link))
+        calendar.subcomponents = [part for part in calendar.subcomponents if not _floods(part)]
+        events = recurring_ical_events.of(calendar, skip_bad_series=True)
     except (httpx.HTTPError, httpx.InvalidURL, ValueError):
         raise AgendaError("the calendar cannot be read right now.") from None
     _kept = (link, now, events)
     return events
+
+
+def _floods(part):
+    """Tell whether an event repeats far more often than any real one."""
+    rules = part.get("RRULE") or []
+    for rule in rules if isinstance(rules, list) else [rules]:
+        if {"SECONDLY", "MINUTELY"} & set(rule.get("FREQ", [])):
+            return True
+        a_day = 1
+        for name in ("BYHOUR", "BYMINUTE", "BYSECOND"):
+            a_day *= len(rule.get(name, [])) or 1
+        if a_day > MAX_A_DAY:
+            return True
+    return False
 
 
 def _get(link):

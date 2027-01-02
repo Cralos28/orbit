@@ -76,6 +76,18 @@ CREATE TABLE IF NOT EXISTS routines (
     name TEXT NOT NULL UNIQUE COLLATE NOCASE,
     steps TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS outside_messages (
+    message_id INTEGER PRIMARY KEY
+);
+"""
+
+# The answers of before that came after a search or the calendar. An action is saved just before its exchange.
+MARK_OLD_OUTSIDE = """
+INSERT OR IGNORE INTO outside_messages
+SELECT m.id FROM messages m WHERE m.role = 'user' AND EXISTS (
+    SELECT 1 FROM actions a WHERE a.tool IN ('web_search', 'see_calendar') AND a.created_at <= m.created_at
+    AND a.created_at > COALESCE((SELECT MAX(p.created_at) FROM messages p WHERE p.role = 'user' AND p.id < m.id), '')
+)
 """
 
 # Index of the words in `messages`, ignoring accents. The trigger keeps it up to date.
@@ -109,7 +121,11 @@ def connect(path):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
+    unmarked = not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'outside_messages'").fetchone()
     conn.executescript(SCHEMA)
+    if unmarked:
+        with conn:
+            conn.execute(MARK_OLD_OUTSIDE)
     _add_missing_columns(conn)
     if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'messages_search'").fetchone():
         conn.executescript(SEARCH_SCHEMA)
@@ -222,6 +238,16 @@ def _hide_exchanges(conn, ids):
     conn.executemany("INSERT OR IGNORE INTO hidden_messages VALUES (?)", messages)
     conn.executemany("DELETE FROM vectors WHERE message_id = ?", [(i,) for i in ids])
     conn.executemany("DELETE FROM reports WHERE message_id = ?", [(i,) for i in ids])
+
+
+def mark_outside(conn, exchange):
+    """Remember that this answer was written after reading what strangers wrote."""
+    with conn:
+        conn.execute("INSERT OR IGNORE INTO outside_messages VALUES (?)", (exchange,))
+
+
+def outside(conn):
+    return {message for message, in conn.execute("SELECT message_id FROM outside_messages")}
 
 
 def mark_passing(conn, ids):

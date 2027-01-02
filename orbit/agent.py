@@ -4,7 +4,7 @@ import json
 import re
 from datetime import datetime
 
-from orbit import db, direct, home, humour, llm, passing, routines, tools
+from orbit import db, direct, home, humour, llm, passing, redact, routines, tools
 from orbit.context import build_history
 from orbit.prompt import ASKED_TO_CHANGE_HOUSE, build_reply_prompt, build_system_prompt
 
@@ -112,6 +112,8 @@ def ask(client, conn, text, interface):
     if turn.forgot:
         # This exchange names the forgotten fact too, so the model must not see it again.
         db.hide_exchanges(conn, [exchange])
+    if turn.ran & set(tools.WRITTEN_BY_OTHERS):
+        db.mark_outside(conn, exchange)
     before = next((m["content"] for m in reversed(history) if m["role"] == "assistant"), "")
     if passing.is_passing(text, answer, turn.ran, before):
         db.mark_passing(conn, [exchange])
@@ -170,6 +172,9 @@ class Turn:
         # "Já desligaste a luz?" is a question, but the model turned it off.
         if not ASKED_TO_CHANGE_HOUSE.search(self.question) and not self.pointed_at:
             left_out.append(tools.CONTROL_HOME)
+        # With a secret in the message, nothing goes outside: the model could copy it without the words around it.
+        if redact.hide(self.question) != self.question:
+            left_out += tools.SENT_OUTSIDE
         for _ in range(MAX_ROUNDS):
             step = "".join(self._chat(STEP_OPTIONS, tools.step_schema(self.conn, left_out)))
             try:

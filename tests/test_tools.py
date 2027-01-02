@@ -219,3 +219,12 @@ def test_every_tool_lights_up_a_capability(conn, monkeypatch):
     assert tools.uses(conn, "list_memories", {}) == ("memories", [1])
     assert tools.uses(conn, "delete_memories", {"memory_ids": [1]}) == ("memories", [1])
     assert tools.uses(conn, "invented", {}) == (None, [])
+
+
+@pytest.mark.parametrize("name, arguments", [("web_search", {"query": "password: Sol2024"}), ("get_weather", {"place": "pin 4821"})])
+def test_secrets_never_leave_the_house(conn, monkeypatch, name, arguments):
+    monkeypatch.setattr(config, "SEARXNG_URL", "http://127.0.0.1:8888")
+    monkeypatch.setattr(config, "WEATHER_ENABLED", True)
+    # conftest refuses any request, so reaching one would fail in another way.
+    result = tools.run(conn, name, arguments, lambda question: True)
+    assert result.startswith("Error") and "never sent outside" in result
