@@ -44,6 +44,19 @@ The model skips what it has already read only while the start of the request doe
 same during the day, the excerpts of old conversations go right before the message, the time goes only in the request for
 the answer, and the oldest messages leave in blocks of 10 and not one by one. Never put anything that changes often in the instructions.
 
+Under the last answer, "Isto está errado" keeps the message, the answer and the tools called, without their results, in
+the `reports` table. The list is in "Definições", to delete or to turn into sentences of `evals/`, written anew. Forgetting a
+memory removes it from there too.
+
+"Definições" has one tab for each subject: state, devices, routines and wrong answers.
+
+A routine (`orbit/routines.py`) is a name such as "modo cinema" that turns chosen lights and sockets on or off. It is made on
+the page, and the code runs it without the model when the whole message is its name, alone or after a word such as "ativa".
+It runs only when asked, and only with devices that Orbit controls.
+
+"Definições" also shows what is on, off (not set up) or not answering (`orbit/status.py`), with how to turn it on. It never
+shows a token, an address or the link of the calendar.
+
 Answers appear as they are written, and can be stopped. Actions already done are kept.
 
 Old conversations are searched by the meaning of each message, and up to 3 excerpts go to the model. A small
@@ -75,6 +88,10 @@ When a memory is saved, another question to the model looks for an older one tha
 
 Orbit has no tasks, reminders or alerts: Carlos took them out on 2026-12-29, to keep it to questions, web search and
 memories. When a message asks for one, `orbit/prompt.py` tells the model to say that it cannot do it.
+
+A plain question about the weather or the calendar, such as "vai chover amanhã em Braga?", is read by the code
+(`orbit/direct.py`), and the model only writes the answer. With one word that the code does not know, such as a second
+request, the model chooses the tool as before.
 
 Sums are worked out in code. The weather comes from Open-Meteo, only if `WEATHER_ENABLED=true` in `.env`.
 Both show a card written by the code, because the model may repeat the numbers wrongly.

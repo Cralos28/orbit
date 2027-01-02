@@ -131,6 +131,11 @@ def _shorten(text, limit):
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+def readable():
+    """Fail with AgendaError if the calendar cannot be read."""
+    _read()
+
+
 def _read():
     global _kept
     link, now = config.CALENDAR_URL, time.monotonic()

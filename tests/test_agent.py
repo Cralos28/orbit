@@ -78,6 +78,15 @@ def test_sends_history_and_memories_and_saves_exchange(conn):
     assert len(db.recent_messages(conn, 10, pause=10)) == 4
 
 
+def test_a_plain_question_takes_one_request_to_the_model(conn, monkeypatch):
+    monkeypatch.setattr(config, "WEATHER_ENABLED", True)
+    monkeypatch.setattr(tools.weather, "get_forecast", lambda place, day, today: f"{place}: chuva.")
+    client = FakeClient("Vai chover.")
+    assert ask(client, conn, "Vai chover amanhã em Braga?", no) == "Vai chover."
+    assert client.formats == [None]  # Only the answer: no request to choose a tool.
+    assert "Braga: chuva." in client.requests[0][-1]["content"]
+
+
 def test_saves_nothing_when_ollama_is_down(conn):
     with pytest.raises(ConnectionError):
         ask(FakeClient(), conn, "hello", no)
@@ -306,7 +315,7 @@ def test_after_the_calendar_the_model_can_only_reply(conn, monkeypatch):
     monkeypatch.setattr(tools.agenda, "find", lambda first, last, about: [])
     look = step("see_calendar", when="hoje", about=None)
     client = FakeClient(look, step("delete_memories", memory_ids=[1]))
-    ask(client, conn, "o que tenho hoje?", yes)
+    ask(client, conn, "o que tenho hoje com o Rui?", yes)
     assert len(client.requests) == 2
     assert contents(conn) == ["Gosta de chá"]
 
@@ -379,3 +388,42 @@ def test_the_remark_ends_the_answer_and_is_saved(conn, monkeypatch):
     answer = agent.ask(client, conn, "Quanto é 2+2?", Screen(no))
     assert answer == f"São quatro. {humour.SUMS[0]}"
     assert db.recent_messages(conn, 2, pause=10)[-1]["content"] == answer
+
+
+def test_the_interface_learns_which_exchange_was_saved_and_what_was_called(conn):
+    seen = []
+
+    class Seeing(agent.Interface):
+        def show_text(self, piece):
+            pass
+
+        def show_action(self, card):
+            pass
+
+        def show_use(self, capability, ids):
+            pass
+
+        def stopped(self):
+            return False
+
+        def answered(self, exchange, calls):
+            seen.append((exchange, calls))
+
+    client = FakeClient(step("calculate", expression="1+1"), step("reply"), "São 2.")
+    agent.ask(client, conn, "quanto é 1+1?", Seeing())
+    assert seen == [(1, [{"tool": "calculate", "arguments": {"expression": "1+1"}}])]
+
+
+def test_a_routine_runs_without_the_model(conn, monkeypatch):
+    monkeypatch.setattr(config, "HOME_ASSISTANT_TOKEN", "x")
+    monkeypatch.setattr(config, "HOME_DEVICES", {"light.sala": "Luz da sala"})
+    monkeypatch.setattr(agent.routines.home, "control", lambda names, action: "Desligado: Luz da sala.")
+    db.save_routine(conn, "modo cinema", [{"device": "light.sala", "action": "desligar"}])
+    client = FakeClient()  # Without Ollama: any request to it would fail.
+
+    class Seeing(Screen):
+        def show_use(self, capability, ids):
+            pass
+
+    assert agent.ask(client, conn, "ativa o modo cinema", Seeing(no)) == "Desligado: Luz da sala."
+    assert client.requests == []

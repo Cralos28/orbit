@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from orbit import agent, config, db, home, tools
+from orbit import agent, config, db, home, routines, tools
 from orbit.prompt import HOUSE_AS_IT_WAS, build_reply_prompt, build_system_prompt
 from tests.test_tools import run
 
@@ -496,3 +496,57 @@ def test_an_order_with_a_typing_mistake_is_done(conn, house):
 
     agent.ask(Client(), conn, "apaga a lus do quarto", agent.Interface())
     assert house.orders == [("services/homeassistant/turn_off", [LAMP])]
+
+
+@pytest.mark.parametrize(
+    "text, runs",
+    [
+        ("modo cinema", True),
+        ("Ativa o modo cinema, por favor.", True),
+        ("liga o Modo Cinema!", True),
+        ("desliga o modo cinema", False),
+        ("não ligues o modo cinema", False),
+        ("o que é o modo cinema?", False),
+        ("modo cinema?", False),
+    ],
+)
+def test_a_routine_runs_only_when_the_message_asks_for_it(conn, monkeypatch, text, runs):
+    monkeypatch.setattr(config, "HOME_ASSISTANT_TOKEN", "x")
+    monkeypatch.setattr(config, "HOME_DEVICES", {"light.sala": "Luz da sala"})
+    routines.save(conn, "Modo cinema", [{"device": "light.sala", "action": "desligar"}])
+    assert bool(routines.asked(conn, text)) is runs
+
+
+@pytest.mark.parametrize(
+    "name, steps",
+    [
+        ("x", [{"device": "light.sala", "action": "ligar"}]),
+        ("Luz da sala", [{"device": "light.sala", "action": "ligar"}]),
+        ("cinema", []),
+        ("cinema", [{"device": "lock.porta", "action": "ligar"}]),
+        ("cinema", [{"device": "light.sala", "action": "abrir"}]),
+    ],
+)
+def test_a_routine_that_cannot_run_is_refused(conn, monkeypatch, name, steps):
+    monkeypatch.setattr(config, "HOME_ASSISTANT_TOKEN", "x")
+    monkeypatch.setattr(config, "HOME_DEVICES", {"light.sala": "Luz da sala", "lock.porta": "Porta"})
+    with pytest.raises(home.Refused):
+        routines.save(conn, name, steps)
+    assert db.routines(conn) == []
+
+
+def test_a_routine_says_what_really_happened(conn, monkeypatch):
+    monkeypatch.setattr(config, "HOME_ASSISTANT_TOKEN", "x")
+    monkeypatch.setattr(config, "HOME_DEVICES", {"light.sala": "Luz da sala", "switch.tv": "Tomada da TV"})
+    states = {"light.sala": "on", "switch.tv": "off"}
+
+    def request(method, path, body=None):
+        if method == "POST":
+            for device in body["entity_id"]:
+                states[device] = "on" if path.endswith("turn_on") else "off"
+        return [{"entity_id": device, "state": state} for device, state in states.items()]
+
+    monkeypatch.setattr(home, "_request", request)
+    steps = [{"device": "light.sala", "action": "desligar"}, {"device": "switch.tv", "action": "ligar"}]
+    routines.save(conn, "cinema", steps)
+    assert routines.run(routines.asked(conn, "cinema")) == "Ligado: Tomada da TV.\nDesligado: Luz da sala."

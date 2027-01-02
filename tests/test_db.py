@@ -82,3 +82,26 @@ def test_old_database_is_updated_without_losing_news(tmp_path):
         [article] = db.news_of(conn, "2026-12-27")
         assert (article["title"], article["interesting"], article["reason"]) == ("T", True, None)
         conn.close()
+
+
+def test_a_wrong_answer_is_kept_once_and_can_be_deleted(conn):
+    exchange = db.save_exchange(conn, "apaga a luz", "Está bem.")
+    calls = [{"tool": "control_home", "arguments": {"devices": ["sala"]}}]
+    db.report_exchange(conn, exchange, calls)
+    db.report_exchange(conn, exchange, calls)
+    [report] = db.reports(conn)
+    assert (report["question"], report["answer"], report["calls"]) == ("apaga a luz", "Está bem.", calls)
+    db.delete_report(conn, report["id"])
+    assert db.reports(conn) == []
+
+
+def test_forgetting_a_memory_reaches_the_wrong_answers(conn):
+    db.save_memory(conn, "Vive em Braga")
+    about = db.save_exchange(conn, "onde vivo?", "Em Braga.")
+    other = db.save_exchange(conn, "lembra-te disso", "Guardei: Vive em Braga")
+    db.report_exchange(conn, about, [])
+    db.report_exchange(conn, other, [{"tool": "save_memory", "arguments": {"content": "Vive em Braga"}}])
+    db.delete_memories(conn, [db.list_memories(conn)[0]["id"]], [about])
+    [report] = db.reports(conn)
+    assert report["answer"] == "Guardei: [apagado]"
+    assert report["calls"][0]["arguments"] == {"content": "[apagado]"}

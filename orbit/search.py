@@ -48,6 +48,15 @@ def search_web(query):
     return "\n".join(sources[:MAX_RESULTS])
 
 
+def reachable():
+    """Tell whether SearXNG answers, without searching for anything."""
+    try:
+        httpx.get(config.SEARXNG_URL, timeout=3).raise_for_status()
+    except (httpx.HTTPError, httpx.InvalidURL):
+        return False
+    return True
+
+
 def links(result):
     """Return the title, address and site of each source in a result of `search_web`."""
     return [

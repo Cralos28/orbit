@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import httpx
 from ollama import Client, ResponseError
 
-from orbit import agenda, config, db, home, listen, llm, meaning, network, passing, suggest, summary, taste, tools, voice
+from orbit import agenda, config, db, home, listen, llm, meaning, network, passing, routines, status, suggest, summary, taste, tools, voice
 from orbit.agent import Interface, ask, explain_error
 from orbit.brief import Brief, day_of
 from orbit.speech import Sentences
@@ -76,6 +76,7 @@ class Session:
         # (message, the exchange before it or None), until it is searched for something to remember.
         self._unread = None
         self._saved = []  # New memories, until they are compared with the older ones.
+        self._answered = None  # (exchange, calls) of the last answer, which the user may say is wrong.
         self._suggestion = None  # (id, fact, memory it replaces or None), waiting for the user.
         self._listening = (None, None)  # (id, Listener) of the page that has the voice on.
         self._asked = {}  # Conversation of Home Assistant to the confirmation it must answer.
@@ -207,6 +208,31 @@ class Session:
         finally:
             conn.close()
 
+    def report(self, exchange):
+        """Keep the last answer as a wrong one. Older ones are no longer on the page."""
+        answered = self._answered
+        if answered is None or answered[0] != exchange:
+            raise Expired
+        conn = db.connect(self.db_path)
+        try:
+            db.report_exchange(conn, *answered)
+        finally:
+            conn.close()
+
+    def reports(self):
+        conn = db.connect(self.db_path)
+        try:
+            return {"reports": db.reports(conn)}
+        finally:
+            conn.close()
+
+    def delete_report(self, report_id):
+        conn = db.connect(self.db_path)
+        try:
+            db.delete_report(conn, report_id)
+        finally:
+            conn.close()
+
     def suggest(self):
         """Look for something to ask about the memories. The user's requests go first.
 
@@ -298,6 +324,32 @@ class Session:
             return {"model": config.MODEL, "problem": problem}
         return {"model": config.MODEL, "problem": None}
 
+    def status(self):
+        return {"parts": status.check(self.health_client)}
+
+    def routines(self):
+        conn = db.connect(self.db_path)
+        try:
+            able = home.controlled()
+            devices = [{"device": device, "name": name} for device, name in home.devices().items() if name in able]
+            return {"routines": db.routines(conn), "devices": devices}
+        finally:
+            conn.close()
+
+    def save_routine(self, name, steps):
+        conn = db.connect(self.db_path)
+        try:
+            routines.save(conn, name, steps)
+        finally:
+            conn.close()
+
+    def delete_routine(self, routine_id):
+        conn = db.connect(self.db_path)
+        try:
+            db.delete_routine(conn, routine_id)
+        finally:
+            conn.close()
+
     def _work(self, text, aloud, events):
         try:
             event = self._answer(text, aloud, events)
@@ -320,7 +372,9 @@ class Session:
                     self._unread = (None, None) if page.used_memories else (text, talk or None)
             finally:
                 conn.close()
-            return {"answer": answer}
+            self._answered = page.answer
+            saved = {"exchange": page.answer[0]} if page.answer else {}
+            return {"answer": answer, **saved}
         except (ConnectionError, ResponseError) as error:
             return {"error": explain_error(error)}
         except Exception:
@@ -362,12 +416,16 @@ class Page(Interface):
         self.events = events
         self.aloud = aloud
         self.used_memories = False
+        self.answer = None  # (exchange, calls), once it is saved.
         self._sentences = Sentences()
 
     def confirm(self, question):
         if self.aloud:
             self._say(self._sentences.finish() + [f"{question}\nSim ou não?"])
         return self.session.ask_user(question, self.events)
+
+    def answered(self, exchange, calls):
+        self.answer = (exchange, calls)
 
     def show_action(self, card):
         self.events.put({"action": card})
@@ -423,6 +481,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(200, self.server.session.agenda(*days))
         if self.path == "/api/house":
             return self._send_json(200, self.server.session.house())
+        if self.path == "/api/status":
+            return self._send_json(200, self.server.session.status())
+        if self.path == "/api/routines":
+            return self._send_json(200, self.server.session.routines())
+        if self.path == "/api/reports":
+            return self._send_json(200, self.server.session.reports())
         if self.path == "/api/health":
             return self._send_json(200, self.server.session.health())
         if self.path not in FILES:
@@ -464,6 +528,30 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json(200, session.state())
             if self.path == "/api/house":
                 return self._choose_device(body.get("device"), body.get("name"))
+            if self.path == "/api/routines":
+                name, steps = body.get("name"), body.get("steps")
+                if not isinstance(name, str) or not isinstance(steps, list) or len(steps) > home.MAX_DEVICES:
+                    return self._send_json(400, {"error": "Pedido inválido."})
+                try:
+                    session.save_routine(name, steps)
+                except home.Refused as error:
+                    return self._send_json(409, {"error": str(error)})
+                return self._send_json(200, session.routines())
+            if self.path == "/api/routines/delete":
+                if type(body.get("id")) is not int:
+                    return self._send_json(400, {"error": "Pedido inválido."})
+                session.delete_routine(body["id"])
+                return self._send_json(200, session.routines())
+            if self.path == "/api/report":
+                if type(body.get("exchange")) is not int:
+                    return self._send_json(400, {"error": "Pedido inválido."})
+                session.report(body["exchange"])
+                return self._send_json(200, {})
+            if self.path == "/api/reports/delete":
+                if type(body.get("id")) is not int:
+                    return self._send_json(400, {"error": "Pedido inválido."})
+                session.delete_report(body["id"])
+                return self._send_json(200, session.reports())
             if self.path == "/api/suggestion":
                 return self._send_json(200, session.suggest())
             if self.path == "/api/suggestion/answer":
@@ -487,6 +575,8 @@ class Handler(BaseHTTPRequestHandler):
             problem = "A voz foi ligada noutra página, ou o Orbit reiniciou. Liga outra vez o microfone."
             return self._send_json(409, {"error": problem})
         except Expired:
+            if self.path == "/api/report":
+                return self._send_json(409, {"error": "Essa resposta já não é a última. Não a guardei."})
             return self._send_json(
                 409, {"error": "Esta confirmação já não é válida. Nada mais foi apagado."}
             )

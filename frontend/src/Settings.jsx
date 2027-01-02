@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { request } from "./api.js";
+import Routines from "./Routines.jsx";
 
 const LOADING = { devices: [], most: 0, problem: null, loading: true };
 // So that "escritorio" finds "Escritório".
 const plain = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
-// The user chooses which devices of the house Orbit may know, and the name of each one.
+const TABS = { status: "Estado", devices: "Dispositivos", routines: "Rotinas", reports: "Respostas erradas" };
+
+// One subject at a time. In "Dispositivos" the user chooses which ones Orbit may know, and the name of each one.
 export default function Settings({ onClose }) {
+  const [tab, setTab] = useState("status");
   const [house, setHouse] = useState(LOADING);
   const [showAll, setShowAll] = useState(false);
   const [search, setSearch] = useState("");
@@ -53,46 +57,126 @@ export default function Settings({ onClose }) {
   return (
     <dialog className="settings" ref={dialog} onClose={onClose} aria-labelledby="settings-title">
       <div className="top">
-        <h2 id="settings-title">Dispositivos da casa</h2>
+        <h2 id="settings-title">Definições</h2>
         <button type="button" onClick={() => dialog.current.close()}>
           Fechar
         </button>
-      </div>
-      {loading && <p className="empty">A ler o Home Assistant…</p>}
-      {problem && (
-        <p className="error" role="alert">
-          {problem}{" "}
-          <button type="button" onClick={load}>
-            Tentar outra vez
-          </button>
-        </p>
-      )}
-      {!loading && !problem && (
-        <>
-          <p className="empty">
-            O Orbit só conhece os que ligares aqui, pelo nome que lhes deres. Conhece {known} de {most} possíveis.
-          </p>
-          <div className="find">
-            <input
-              type="search"
-              aria-label="Procurar um dispositivo"
-              placeholder="Procurar"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-            <button type="button" aria-pressed={showAll} onClick={() => setShowAll(!showAll)}>
-              Mostrar tudo ({devices.length})
+        <nav aria-label="Temas">
+          {Object.entries(TABS).map(([key, title]) => (
+            <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}>
+              {title}
             </button>
-          </div>
-          <ul>
-            {listed.map((item) => (
-              <Device key={item.device} item={item} onChoose={choose} />
-            ))}
-          </ul>
-          {!listed.length && <p className="empty">Não encontrei nenhum dispositivo.</p>}
+          ))}
+        </nav>
+      </div>
+      {tab === "status" && <Status />}
+      {tab === "routines" && <Routines />}
+      {tab === "reports" && <Reports />}
+      {tab === "devices" && (
+        <>
+          {loading && <p className="empty">A ler o Home Assistant…</p>}
+          {problem && (
+            <p className="error" role="alert">
+              {problem}{" "}
+              <button type="button" onClick={load}>
+                Tentar outra vez
+              </button>
+            </p>
+          )}
+          {!loading && !problem && (
+            <>
+              <p className="empty">
+                O Orbit só conhece os que ligares aqui, pelo nome que lhes deres. Conhece {known} de {most} possíveis.
+              </p>
+              <div className="find">
+                <input
+                  type="search"
+                  aria-label="Procurar um dispositivo"
+                  placeholder="Procurar"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+                <button type="button" aria-pressed={showAll} onClick={() => setShowAll(!showAll)}>
+                  Mostrar tudo ({devices.length})
+                </button>
+              </div>
+              <ul>
+                {listed.map((item) => (
+                  <Device key={item.device} item={item} onChoose={choose} />
+                ))}
+              </ul>
+              {!listed.length && <p className="empty">Não encontrei nenhum dispositivo.</p>}
+            </>
+          )}
         </>
       )}
     </dialog>
+  );
+}
+
+const STATES = { on: "ligado", off: "desligado", down: "sem resposta" };
+
+// What of Orbit is on. Asked each time the settings are opened.
+function Status() {
+  const [parts, setParts] = useState(null);
+  const [problem, setProblem] = useState(null);
+
+  useEffect(() => {
+    request("/api/status").then((result) => (result.error ? setProblem(result.error) : setParts(result.parts)));
+  }, []);
+
+  return (
+    <>
+      {!parts && <p className={problem ? "error" : "empty"}>{problem ?? "A verificar…"}</p>}
+      <ul>
+        {parts?.map(({ name, state, detail }) => (
+          <li key={name}>
+            <div className="names">
+              <strong>{name}</strong>
+              {detail && <small>{detail}</small>}
+            </div>
+            <span className={`state ${state}`}>{STATES[state]}</span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+// The answers that the user marked as wrong, to turn into tests later.
+function Reports() {
+  const [reports, setReports] = useState([]);
+
+  async function load(path, body) {
+    const result = await request(path, body);
+    if (!result.error) setReports(result.reports);
+  }
+
+  useEffect(() => {
+    load("/api/reports");
+  }, []);
+
+  return (
+    <>
+      {!reports.length && <p className="empty">Ainda não marcaste nenhuma.</p>}
+      <ul>
+        {reports.map(({ id, day, question, answer, calls }) => (
+          <li key={id}>
+            <div className="names">
+              <strong>{question}</strong>
+              <span>{answer}</span>
+              <small>
+                {day}
+                {calls.length > 0 && ` · ${calls.map(({ tool }) => tool).join(", ")}`}
+              </small>
+            </div>
+            <button type="button" onClick={() => load("/api/reports/delete", { id })}>
+              Apagar
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 

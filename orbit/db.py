@@ -61,6 +61,19 @@ CREATE TABLE IF NOT EXISTS forgotten_topics (
 CREATE TABLE IF NOT EXISTS refused_memories (
     content TEXT PRIMARY KEY
 );
+CREATE TABLE IF NOT EXISTS reports (
+    id INTEGER PRIMARY KEY,
+    message_id INTEGER NOT NULL UNIQUE,
+    calls TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    question TEXT NOT NULL,
+    answer TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS routines (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    steps TEXT NOT NULL
+);
 """
 
 # Index of the words in `messages`, ignoring accents. The trigger keeps it up to date.
@@ -206,6 +219,7 @@ def _hide_exchanges(conn, ids):
     messages = [(message,) for i in ids for message in (i, i + 1)]
     conn.executemany("INSERT OR IGNORE INTO hidden_messages VALUES (?)", messages)
     conn.executemany("DELETE FROM vectors WHERE message_id = ?", [(i,) for i in ids])
+    conn.executemany("DELETE FROM reports WHERE message_id = ?", [(i,) for i in ids])
 
 
 def mark_passing(conn, ids):
@@ -363,6 +377,11 @@ def delete_memories(conn, ids, exchanges=()):
                 "result = replace(result, ?, '[apagado]')",
                 (escaped, memory["content"]),
             )
+            conn.execute(
+                "UPDATE reports SET calls = replace(calls, ?, '[apagado]'), "
+                "question = replace(question, ?, '[apagado]'), answer = replace(answer, ?, '[apagado]')",
+                (escaped, memory["content"], memory["content"]),
+            )
         _hide_exchanges(conn, exchanges)
 
 
@@ -438,3 +457,45 @@ def log_action(conn, tool, arguments, result):
             "INSERT INTO actions (tool, arguments, result) VALUES (?, ?, ?)",
             (tool, arguments, result),
         )
+
+
+def report_exchange(conn, exchange, calls):
+    """Keep an answer that the user says is wrong, with the tools that were called. Saying it twice keeps one."""
+    with conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO reports (message_id, calls, question, answer) "
+            "SELECT messages.id, ?, messages.content, a.content "
+            "FROM messages JOIN messages a ON a.id = messages.id + 1 "
+            f"WHERE messages.id = ? AND messages.role = 'user' AND {VISIBLE}",
+            (json.dumps(calls, ensure_ascii=False), exchange),
+        )
+
+
+def reports(conn):
+    """Return the wrong answers, newest first."""
+    rows = conn.execute(
+        "SELECT id, date(created_at, 'localtime'), question, answer, calls FROM reports ORDER BY id DESC"
+    )
+    fields = ("id", "day", "question", "answer")
+    return [{**dict(zip(fields, row)), "calls": json.loads(row[-1])} for row in rows]
+
+
+def delete_report(conn, report_id):
+    with conn:
+        conn.execute("DELETE FROM reports WHERE id = ?", (report_id,))
+
+
+def save_routine(conn, name, steps):
+    """Save a routine. One with the same name is replaced."""
+    with conn:
+        conn.execute("INSERT OR REPLACE INTO routines (name, steps) VALUES (?, ?)", (name, json.dumps(steps)))
+
+
+def routines(conn):
+    rows = conn.execute("SELECT id, name, steps FROM routines ORDER BY name")
+    return [{"id": i, "name": name, "steps": json.loads(steps)} for i, name, steps in rows]
+
+
+def delete_routine(conn, routine_id):
+    with conn:
+        conn.execute("DELETE FROM routines WHERE id = ?", (routine_id,))

@@ -182,6 +182,15 @@ export default function App() {
     if (accepted && !suggestion.replaces) lookForMemory();
   }
 
+  async function report() {
+    const { exchange } = shown;
+    const result = await request("/api/report", { exchange });
+    // Another request may have taken its place in the meantime.
+    setShown((current) =>
+      current?.exchange === exchange ? { ...current, reported: result.error ?? "Guardado nas Definições." } : current
+    );
+  }
+
   async function forget(topic) {
     const state = await request("/api/topics/forget", { topic });
     if (!state.error) setSaved(state);
@@ -207,7 +216,7 @@ export default function App() {
       } else {
         const failed = Boolean(event.error);
         const reply = event.error ?? event.answer;
-        setShown((current) => ({ ...current, reply, failed }));
+        setShown((current) => ({ ...current, reply, failed, exchange: event.exchange }));
         setTurn((current) => ({ ...current, answer: "" }));
         if (failed) {
           say(reply);
@@ -392,6 +401,7 @@ export default function App() {
               onConfirm={answerConfirmation}
               suggestion={suggestion}
               onSuggestion={answerSuggestion}
+              onReport={report}
             />
           ) : (
             <h2>{!greeted && saved.hello && `${saved.hello} Em que posso ajudar?`}</h2>

@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 import web
-from orbit import config, db, home, news, voice
+from orbit import agenda, config, db, home, news, voice
 
 
 CARD = {"label": "Memória guardada", "text": "Gosta de chá"}
@@ -807,3 +807,56 @@ def test_other_sites_cannot_choose_devices(site, house):
     assert site.request("POST", "/api/house", body, Origin="http://other.example")[0].status == 403
     assert site.request("GET", "/api/house", Host="other.example")[0].status == 403
     assert config.HOME_DEVICES == {}
+
+
+def test_the_last_answer_can_be_marked_as_wrong(site):
+    calls = [{"tool": "calculate", "arguments": {"expression": "1+1"}}]
+
+    def answer(client, conn, text, page):
+        page.answered(db.save_exchange(conn, text, "3"), calls)
+        return "3"
+
+    site.script(answer)
+    _, first = site.post("/api/messages", {"text": "1+1?"})
+    _, last = site.post("/api/messages", {"text": "1+1?"})
+    assert site.request("POST", "/api/report", {"exchange": first["exchange"]})[0].status == 409
+    assert site.request("POST", "/api/report", {"exchange": "1"})[0].status == 400
+    assert site.request("POST", "/api/report", {"exchange": last["exchange"]})[0].status == 200
+    [report] = json.loads(site.request("GET", "/api/reports")[1])["reports"]
+    assert (report["question"], report["answer"], report["calls"]) == ("1+1?", "3", calls)
+    left = json.loads(site.request("POST", "/api/reports/delete", {"id": report["id"]})[1])
+    assert left == {"reports": []}
+
+
+def test_status_says_what_is_on_off_or_down_without_secrets(site, monkeypatch):
+    monkeypatch.setattr(config, "CALENDAR_URL", "https://example.com/secret")
+    monkeypatch.setattr(agenda, "_get", lambda link: b"not a calendar")
+    monkeypatch.setattr(config, "HOME_ASSISTANT_TOKEN", "secret-token")
+    monkeypatch.setattr(home, "_request", lambda method, path: {})
+    site.session.health_client = HealthClient(config.MODEL)
+    content = site.request("GET", "/api/status")[1].decode()
+    states = {part["name"]: part["state"] for part in json.loads(content)["parts"]}
+    assert states["Ollama"] == states["Modelo das respostas"] == states["Home Assistant"] == "on"
+    assert states["Calendário"] == "down"
+    assert states["Pesquisa na web"] == states["Voz"] == "off"
+    assert "secret" not in content
+
+
+def test_status_without_ollama(site):
+    site.session.health_client = HealthClient(error=ConnectionError())
+    parts = json.loads(site.request("GET", "/api/status")[1])["parts"]
+    assert parts[0] == {"name": "Ollama", "state": "down", "detail": "Abre o Ollama."}
+
+
+def test_routines_are_made_and_deleted_on_the_page(site, monkeypatch):
+    monkeypatch.setattr(config, "HOME_ASSISTANT_TOKEN", "x")
+    monkeypatch.setattr(config, "HOME_DEVICES", {"light.sala": "Luz da sala"})
+    steps = [{"device": "light.sala", "action": "desligar"}]
+    assert site.request("POST", "/api/routines", {"name": "cinema", "steps": []})[0].status == 409
+    assert site.request("POST", "/api/routines", {"name": 1, "steps": steps})[0].status == 400
+    saved = json.loads(site.request("POST", "/api/routines", {"name": "cinema", "steps": steps})[1])
+    [routine] = saved["routines"]
+    assert (routine["name"], routine["steps"]) == ("cinema", steps)
+    assert saved["devices"] == [{"device": "light.sala", "name": "Luz da sala"}]
+    left = json.loads(site.request("POST", "/api/routines/delete", {"id": routine["id"]})[1])
+    assert left["routines"] == []

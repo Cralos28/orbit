@@ -323,6 +323,11 @@ def _read_changed(changed, wanted):
         time.sleep(LOOK_AGAIN)
 
 
+def answers():
+    """Ask Home Assistant only whether it is there and takes the token."""
+    _request("GET", "")
+
+
 def _read():
     """Return the state of the chosen devices. The others are thrown away here."""
     chosen = set(devices())

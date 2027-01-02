@@ -4,7 +4,7 @@ import json
 import re
 from datetime import datetime
 
-from orbit import db, home, humour, llm, passing, tools
+from orbit import db, direct, home, humour, llm, passing, routines, tools
 from orbit.context import build_history
 from orbit.prompt import ASKED_TO_CHANGE_HOUSE, build_reply_prompt, build_system_prompt
 
@@ -75,6 +75,9 @@ class Interface:
     def show_text(self, piece):
         """Show the next piece of the answer. All the pieces together are the answer."""
 
+    def answered(self, exchange, calls):
+        """Learn which exchange was saved and the tools it called, so that the user can say it went wrong."""
+
     def stopped(self):
         """Tell whether the user asked to stop."""
         return False
@@ -110,6 +113,7 @@ def ask(client, conn, text, interface):
     before = next((m["content"] for m in reversed(history) if m["role"] == "assistant"), "")
     if passing.is_passing(text, answer, turn.ran, before):
         db.mark_passing(conn, [exchange])
+    interface.answered(exchange, turn.calls)
     return answer
 
 
@@ -125,6 +129,7 @@ class Turn:
         self.results = []
         self.pointed_at = []  # The devices that "desliga-a" speaks of, or an order with a typing mistake.
         self.ran = set()  # Names of the tools that ran.
+        self.calls = []  # The same, in order and with their arguments, without the results.
         self.used = set()  # Capabilities of the tools that ran.
         self.waited = False  # A search, or the calendar, was already told to wait for the rest.
         self.said = []
@@ -141,8 +146,16 @@ class Turn:
         With Ollama's normal tool calling, the local model often said it had done something
         without calling anything. Forcing a JSON choice at each step avoids that.
         """
+        routine = routines.asked(self.conn, self.question)
+        if routine:
+            return self._run_routine(routine)
         if passing.asks_about_user(self.question):
             return self._tell_memories()
+        plain = direct.lookup(self.question, [memory["content"] for memory in db.list_memories(self.conn)])
+        # Not if that tool is off: then the model says that Orbit cannot.
+        if plain and plain[0] in tools.available():
+            self._run_tool(*plain)
+            return self._reply()
         already_called = set()
         # The user decides what is remembered. The page offers the rest after the answer.
         left_out = [] if ASKED_TO_REMEMBER.search(self.question) else ["save_memory"]
@@ -192,6 +205,16 @@ class Turn:
         self.messages.append({"role": "assistant", "content": step})
         self.messages.append({"role": "tool", "tool_name": name, "content": content})
 
+    def _run_routine(self, routine):
+        """The user made the routine, so the code runs it and says what happened, without the model."""
+        self.interface.show_use("home", [])
+        result = routines.run(routine)
+        arguments = {"name": routine["name"]}
+        self.ran.add(tools.CONTROL_HOME)
+        self.calls.append({"tool": "run_routine", "arguments": arguments})
+        db.log_action(self.conn, "run_routine", json.dumps(arguments, ensure_ascii=False), result)
+        self.say(result)
+
     def _tell_memories(self):
         memories = db.list_memories(self.conn)
         if not memories:
@@ -211,6 +234,7 @@ class Turn:
         result = tools.run(self.conn, name, arguments, self.interface.confirm)
         self.results.append(result)
         self.ran.add(name)
+        self.calls.append({"tool": name, "arguments": arguments})
         self.used.add(capability)
         if result.startswith(tools.DELETED):
             # What was deleted is always stated by the code, not the model.

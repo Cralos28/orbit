@@ -89,6 +89,7 @@ form .microphone { padding: 0; }
 .card a { color: var(--accent); }
 .question p { margin-bottom: 0.75rem; white-space: pre-wrap; }
 .question button { margin-right: 0.6rem; }
+.chat > .wrong { min-height: 0; padding: 0.2rem 0.8rem; border-color: var(--line); font-size: 0.75rem; color: var(--muted); }
 
 /* The summary of the day, one part at a time */
 .summary { flex: 1; display: flex; flex-direction: column; min-height: 0; animation: appear 0.4s both; }
@@ -134,7 +135,7 @@ form .microphone { padding: 0; }
 /* The settings, over the page */
 .app > .settings { position: fixed; width: min(44rem, 100% - 2rem); max-height: min(46rem, 100dvh - 2rem); padding: 0 1.5rem 1.5rem; border: 1px solid var(--line); border-radius: 1.2rem; background: var(--background); color: var(--text); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .settings::backdrop { background: rgb(0 0 0 / 0.55); }
-.settings .top { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.1rem 0 0.75rem; background: var(--background); }
+.settings .top { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.1rem 0 0.75rem; background: var(--background); }
 .settings h2 { font-size: 1.3rem; line-height: 1.2; font-weight: 600; }
 .settings .find { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 1rem 0; }
 .settings .find input { flex: 1 1 12rem; }
@@ -145,6 +146,13 @@ form .microphone { padding: 0; }
 .settings .names input { width: 100%; }
 .settings .names small { padding: 0.3rem 1rem 0; overflow-wrap: anywhere; }
 .settings .error { color: var(--problem); }
+.settings .state { flex: none; font-size: 0.875rem; color: var(--muted); }
+.settings .state.on { color: var(--success); }
+.settings .state.down { color: var(--problem); }
+.settings nav { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.settings select { min-height: 2.75rem; padding: 0 0.8rem; border: 1px solid var(--line); border-radius: 1.4rem; background: var(--surface); color: var(--text); font: inherit; }
+.settings li button { flex: none; }
+.settings .names strong, .settings .names span { display: block; overflow-wrap: anywhere; white-space: pre-wrap; }
 .settings [role="switch"] { flex: none; appearance: none; width: 3.2rem; min-height: 0; height: 1.9rem; padding: 0; border-radius: 1rem; background: radial-gradient(circle, var(--muted) 0.6rem, transparent 0.65rem) -0.65rem 0 no-repeat var(--surface); cursor: pointer; transition: background-position 0.15s; }
 .settings [role="switch"]:checked { border-color: var(--accent); background: radial-gradient(circle, var(--on-accent) 0.6rem, transparent 0.65rem) 0.65rem 0 no-repeat var(--accent); }
 
