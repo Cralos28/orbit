@@ -40,6 +40,7 @@ FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
+    "/icon.png": ("icon.png", "image/png"),
     "/microphone.js": ("microphone.js", "text/javascript; charset=utf-8"),
     "/doto.woff2": ("doto.woff2", "font/woff2"),
     "/share-tech-mono.woff2": ("share-tech-mono.woff2", "font/woff2"),
@@ -708,7 +709,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'self'; img-src data:; frame-ancestors 'none'",
+            "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'",
         )
         self.end_headers()
 

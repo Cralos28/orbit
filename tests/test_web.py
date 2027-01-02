@@ -72,10 +72,12 @@ def test_listens_only_on_this_computer(site):
 
 
 def test_serves_the_page_and_nothing_else(site):
-    for path in ("/", "/app.js", "/style.css", "/microphone.js", "/doto.woff2", "/share-tech-mono.woff2"):
+    for path in ("/", "/icon.png", "/app.js", "/style.css", "/microphone.js", "/doto.woff2", "/share-tech-mono.woff2"):
         response, content = site.request("GET", path)
         assert response.status == 200 and content
-        assert "default-src 'self'" in response.getheader("Content-Security-Policy")
+        policy = response.getheader("Content-Security-Policy")
+        # Without 'self' for images, the browser refused the icon of the page.
+        assert "default-src 'self'" in policy and "img-src 'self' data:" in policy
     for path in ("/.env", "/../.env", "/static/../.env", "/data/orbit.db"):
         assert site.request("GET", path)[0].status == 404
 
